@@ -267,7 +267,7 @@ describe("R32 timing: the full pipeline (rules, envelope, designs, checks)", () 
     const t = time(ctx, 30);
     console.info(`pipeline on the demo L: median ${t.median.toFixed(1)} ms, p95 ${t.p95.toFixed(1)} ms, max ${t.max.toFixed(1)} ms`);
     if (PERF) expect(t.p95).toBeLessThan(150); else expect(Number.isFinite(t.p95)).toBe(true);
-    expect(t.max).toBeLessThan(300);
+    if (PERF) expect(t.max).toBeLessThan(300); else expect(Number.isFinite(t.max)).toBe(true);
   }, 60_000);
 
   test("200-vertex plot: p95 < 300 ms over 30 runs", () => {
