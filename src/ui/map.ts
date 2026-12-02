@@ -1,7 +1,11 @@
 // MapLibre map on a keyless CARTO Positron raster basemap (D-11).
-import { Map as MlMap, AttributionControl, NavigationControl, ScaleControl, type StyleSpecification } from "maplibre-gl";
+import { Map as MlMap, AttributionControl, NavigationControl, ScaleControl, setWorkerUrl, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+// MapLibre finds its worker next to its own module; once bundled it is not there, so point at the emitted file.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { LngLat } from "./data";
+
+setWorkerUrl(workerUrl);
 
 export const ON_NUT: LngLat = [100.601, 13.70563]; // BTS On Nut
 
