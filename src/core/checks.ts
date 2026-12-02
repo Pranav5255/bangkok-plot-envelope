@@ -8,7 +8,7 @@ import {
   condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
-import { SRC, zoneSource } from "./sources";
+import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { BuildingType, Check, Design, MultiRing, Ring, SiteContext } from "./types";
 import { assumptionsOf } from "./yield";
 import { zoneRules } from "./zones";
@@ -203,13 +203,13 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
     checks.push({
       id: "eia", label: hit ? "EIA report required (≥ 80 units or ≥ 4,000 m²)" : "No EIA (under 80 units and under 4,000 m²)",
       required: "< 80 units and < 4,000 m² to avoid an EIA", actual: `${d.units} units, ${fmtM2(gfa)} m²`,
-      pass: hit ? "flag" : true, source: SRC.eia("ลำดับ 31"),
+      pass: hit ? "flag" : true, source: SRC.eia(EIA_ARTICLE.residential),
     });
   } else {
     checks.push({
       id: "eia", label: isHigh ? "EIA report required (private office, high-rise or extra-large)" : "No EIA (office below 23 m and under 10,000 m²)",
       required: "< 23 m and < 10,000 m² to avoid an EIA", actual: `${r2(heightM)} m, ${fmtM2(gfa)} m²`,
-      pass: isHigh ? "flag" : true, source: SRC.eia("ลำดับ 27"),
+      pass: isHigh ? "flag" : true, source: SRC.eia(EIA_ARTICLE.office),
     });
   }
 
