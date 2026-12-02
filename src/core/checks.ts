@@ -2,7 +2,7 @@
 // in the units CONTRACT fixes: far = ratio; osr, permeable, open-space-bc = m²; setbacks and heights = m;
 // parking = spaces. highrise-gate and eia have two conditions each, so they report text.
 
-import { plotArea, pointInRing, pointSegDist, segSegDist } from "./geometry";
+import { plotArea, pointInRing, pointSegDist, segSegDist, usablePlot } from "./geometry";
 import { unionArea } from "./offset";
 import {
   condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
@@ -77,13 +77,14 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const fmtM2 = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "no limit");
 
 /**
- * CONTRACT checkDesign. Returns [] when the zone is unknown (nothing can be checked) or the inputs are not usable.
+ * CONTRACT checkDesign. Returns [] when the zone is unknown (nothing can be checked) or the inputs are not usable
+ * (a plot validatePlot rejects, a bad road edge or road width): an empty list is never a pass (designs.ts).
  */
 export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   const r = zoneRules(ctx.plan, ctx.zoneCode);
   const plot = ctx.plot;
   const n = plot?.length ?? 0;
-  if (!r || n < 3 || !Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return [];
+  if (!r || !usablePlot(plot) || !Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return [];
   if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return [];
   const W = ctx.roadRowM;
   const floors = d.floors ?? [];
