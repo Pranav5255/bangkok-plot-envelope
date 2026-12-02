@@ -2,6 +2,12 @@
 
 These are the only interfaces between the core, the data, the UI and the tests. Change this file only on a `tests-*` branch or with the planner's approval.
 
+## Changes made by the test author (branch tests-03)
+Additive only; nothing above is removed or changed. Covers R39, R47, R48, R49, R50.
+1. Core: two new pure helpers, `officeTier` (R39) and `designYield` (R49). `SiteContext` gains optional `assumptions`; `Design` gains `nsaM2`. New rule id `office-tier`.
+2. UI: new test ids for the print report (`report*`), the comparison table (`design-compare`, `compare-*`), yield assumptions (`assumptions`, `assumption-*`, `yield-*`) and the GIS/gazette conflict note (`zone-conflict*`). See the section "Additions (tests-03)" at the end.
+3. Data area: the 2556 zones layer must also cover fixture `p316_sq30` (พ.3-16, near Phaya Thai), so a plot there resolves to one zone.
+
 ## Changes made by the test author (branch tests-01)
 Data schemas and the planner's test ids are unchanged. Added or made precise:
 1. Geometry types `Ring` / `MultiRing` (below). Footprints and floor polygons are `MultiRing` (disjoint outer rings, no holes).
@@ -89,3 +95,34 @@ The page exposes `window.__app`:
 - `getView()` → `{ center: [lng, lat], zoom }`; `project([lng, lat])` → `[x, y]` CSS pixels relative to the `map` element.
 - Invalid plot (fails `validatePlot`), a plot touching more than one zone, or a plot outside the data area: a message in `plot-error` or `zone-warning` (the zone warning lists every zone code touched), and `getState().envelope === null`, `designs` empty. Never a crash.
 - The plot, road edge, road-width override, type and plan are encoded in the URL; opening that URL reproduces the same state.
+
+## Additions (tests-03)
+
+### Core (`src/core/index.ts`)
+```ts
+interface SiteContext { /* …as above… */ assumptions?: { efficiency: number; avgUnitM2: number } }  // R49; defaults are the app's own labelled assumptions
+interface Design { /* …as above… */ nsaM2: number }   // sellable area = designYield(gfa, assumptions).nsaM2
+
+officeTier(operatingAreaM2: number, rowM: number, stationDistanceM: number | null): { allowed: boolean; maxOperatingAreaM2: number };
+    // G56 ข้อ 20 (พ.3), office use by operating area (พื้นที่ประกอบการ), zoning.md §3c: ≤ 5,000 any road;
+    // 5,000–10,000 needs ROW ≥ 16 m or a platform within 500 m; > 10,000 needs ROW ≥ 30 m or a platform within 500 m.
+    // maxOperatingAreaM2 = Infinity when unlimited. allowed === (operatingAreaM2 <= maxOperatingAreaM2).
+designYield(gfaM2: number, a: { efficiency: number; avgUnitM2: number }): { nsaM2: number; units: number };
+    // nsaM2 = gfaM2 × efficiency; units = floor(nsaM2 / avgUnitM2), robust to float error (5,700 / 30 is 190, not 189).
+    // Throws RangeError if efficiency is outside [0, 1] or avgUnitM2 <= 0.
+```
+- Rule id `office-tier`: in `applicableRules` only when `type === "office"` (plan 2556, zone พ.3). `value` = `officeTier(…).maxOperatingAreaM2` for the plot's `roadRowM` and `stationDistanceM` (Infinity when unlimited); `source.article` names ข้อ 20; `source.instrument` names the 2556 plan.
+- For condo designs, `units = designYield(gfa, ctx.assumptions ?? defaults).units` and `nsaM2` is its `nsaM2`.
+
+### UI test ids
+- **Report (R47).** `report-print`: a button that calls `window.print()`. `report`: the printable one-page report; it may be hidden on screen, and it must be visible under `@media print` while all controls are hidden: `draw-plot`, `type-select`, `plan-select`, `road-width-input`, `road-edge-select`, `report-print`, `preset-<n>`, `design-tab-<id>`, `assumption-*`. Printed to A4 it is exactly one page. Inside `report`:
+  - `report-plot`: its first number is the plot area in m². `report-zone`: contains the zone code (e.g. `พ.3-31`).
+  - `report-rules`: every rule in `getState().rules` with its `source.article`.
+  - `report-envelope`: its first number is the envelope's max GFA (`envelope.maxGfaM2`) in m².
+  - `report-design-<designId>` for every design: contains the design name; holds `report-check-<designId>-<checkId>` for each of its checks, whose text contains `PASS`, `FAIL` or `FLAG` (for `pass` = true / false / "flag").
+  - `report-reconciliation`: the reconciliation, with its numbers.
+- **Comparison (R48).** `design-compare`: one table, visible without switching design tabs, with a column per design. Cell `compare-<metric>-<designId>` for metric in `gfa | far | height | floors | units | parking | open-space | passes`. The first number in each cell is: `gfa` = `design.gfa` m²; `far` = the `far` check's `actual`; `height` = `design.heightM` m; `floors` = `design.floors.length`; `units` = `design.units`; `parking` = `design.parking`; `open-space` = the `osr` check's `actual` m². `passes` reads `<n>/<total>`: n = checks with `pass === true`, total = number of checks.
+- **Yield (R49).** `assumptions`: a block whose visible text labels the values as assumptions (contains "assumption"). Inside it, `assumption-efficiency` (number input, **percent**, e.g. 75) and `assumption-unit-size` (number input, m²); typing a value and pressing Enter or blurring applies it and recomputes. Per design, `yield-nsa-<designId>` (first number = `nsaM2`) and `yield-units-<designId>` (first number = `units`).
+- **GIS vs gazette (R50).** `zone-conflict`: shown only when the 2556 GIS attributes (`gis_far` / `gis_osr`) differ from the gazette table for the plot's zone; absent or hidden otherwise. Inside: `zone-conflict-gis-far`, `zone-conflict-gis-osr`, `zone-conflict-gazette-far`, `zone-conflict-gazette-osr` (first number = that value), and `zone-conflict-used`: names which source is used ("gazette") and why.
+- **Office rule (R39).** `rule-office-tier` is listed for `type = office` and shows its article (ข้อ 20).
+

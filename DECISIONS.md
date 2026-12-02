@@ -45,7 +45,13 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Rejected: a cost or revenue estimate. We have no sourced Bangkok cost or price data, and an unsourced number would undermine the sourced rules.
 - Differentiators we keep: rules from the Thai gazette cited by article; the draft-plan toggle; the height-plane view; condo tiers by road and station distance; BMA right-of-way data.
 
-## D-11: How the envelope is built
+## D-11: Basemap is OpenFreeMap Positron; a plot on a zone boundary counts as crossing it
+- Planned: CARTO Positron raster tiles, keyless and OSM-based. Checked 2026-12-03: every CARTO host and variant (`{a-d}.basemaps.cartocdn.com/light_all`, `rastertiles/light_all`, `rastertiles/voyager`, with and without `@2x`) returns the same 2,049-byte "API KEY REQUIRED" image (etag `wm-…-light`). So CARTO now needs a key and is not used.
+- Chosen: OpenFreeMap's Positron style (`tiles.openfreemap.org/styles/positron`): keyless vector tiles from OpenStreetMap, the same quiet Positron design, so the zone colours and the envelope stand out. It also carries Thai labels. Attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap". If the style cannot be fetched, the map falls back to a plain background and the plot tools still work.
+- Rejected: Mapbox and MapTiler (need a key); OSM's own tile server (its usage policy discourages app traffic); CARTO (now needs a key, see above).
+- A plot counts as touching a zone if it shares any point with the zone polygon, so a plot drawn exactly on a boundary is flagged as crossing it. That is deliberate: the tool never silently picks one zone's rules (R06).
+
+## D-12: How the envelope is built
 - Setbacks are distances from each plot edge segment (a buffer around every edge, rounded at inside corners), so irregular and concave plots come out right; a mitred polygon offset would cut away legal floor area at reflex corners.
 - The height plane (MR55 ข้อ 44) is applied at each floor's top: a floor is the footprint minus a road-edge buffer of max(road setback, top ÷ 2 − road width).
 - If the high-rise gate (MR33 ข้อ 2) passes, the envelope is a high-rise with 6 m on every edge (MR33 ข้อ 4); if it fails, floors stop below 23 m, side setbacks follow that height class (3 m), allowed floor area stays under 10,000 m², and `highrise-gate` is shown as binding. A class that leaves no footprint falls back to the next lower one (≤ 9 m, 2 m sides).
