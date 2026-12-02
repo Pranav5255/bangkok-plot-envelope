@@ -257,7 +257,12 @@ export function boot() {
       ? [toLngLat(origin, plot[e]), toLngLat(origin, plot[(e + 1) % plot.length])] : null;
     layers.setFrontage(s.road?.feature ?? null, edge);
     const f2f = s.ctx?.floorToFloorM ?? (s.type === "office" ? 3.6 : 3.0);
-    layers.setEnvelope(origin, s.envelope && origin ? s.envelope.floors.map((fl) => ({ z: fl.z, top: fl.z + f2f, polygon: fl.polygon })) : []);
+    // MR55 ข้อ 44's plane, measured from the road edge (the same edge and width the core used), unless switched off.
+    const c = s.ctx;
+    const re = c?.roadEdge, row = c?.roadRowM;
+    const plane = c && re != null && row != null && re >= 0 && re < c.plot.length && !(c.disabledRules ?? []).includes("height-plane")
+      ? { a: c.plot[re], b: c.plot[(re + 1) % c.plot.length], rowM: row } : null;
+    layers.setEnvelope(origin, s.envelope && origin ? s.envelope.floors.map((fl) => ({ z: fl.z, top: fl.z + f2f, polygon: fl.polygon })) : [], plane);
   }
 
   /** Designs and their checklists for a valid envelope. Failures are shown, never swallowed. */

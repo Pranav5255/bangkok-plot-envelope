@@ -19,10 +19,10 @@ export interface Slab { z: number; top: number; polygon: MultiRing }
 export interface Band { z0: number; z1: number; polygon: MultiRing }
 
 export const ENVELOPE_COLOUR = 0x7b4fc9; // violet, as before (D-17)
-export const DESIGN_COLOUR = 0xd9480f; // burnt orange, as before (D-17)
-const ENVELOPE_OPACITY = 0.28;
+export const DESIGN_COLOUR = 0xf2711c; // orange, brighter than D-17's burnt orange so it still reads orange under the violet
+const ENVELOPE_OPACITY = 0.2;
 const ENVELOPE_EDGE = 0x4b2a8f;
-const DESIGN_LINE = 0xa33a0c; // a little darker than the lit walls: floors read up close, no hatching from afar
+const DESIGN_LINE = 0xb8500f; // a little darker than the lit walls: floors read up close, no hatching from afar
 /** The design is drawn this far inside its real outline, and its roof this far down, so no design face can lie in an envelope face. */
 export const DESIGN_INSET_M = 0.25;
 const DESIGN_ROOF_DROP_M = 0.1;
@@ -71,25 +71,36 @@ export function mergeBands(slabs: Slab[]): Band[] {
   return out;
 }
 
-/** a − b as outer rings (CCW) each with its holes (CW). */
-function difference(a: MultiRing, b: MultiRing | null): { outer: Ring; holes: Ring[] }[] {
-  let rings: Ring[];
-  if (!b || !b.length) rings = a;
-  else {
-    const c = new ClipperLib.Clipper();
-    c.AddPaths(a.map(toPath), ClipperLib.PolyType.ptSubject, true);
-    c.AddPaths(b.map(toPath), ClipperLib.PolyType.ptClip, true);
-    const sol: Paths = [];
-    c.Execute(ClipperLib.ClipType.ctDifference, sol, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-    rings = fromPaths(sol).filter((r) => r.length >= 3 && Math.abs(signedArea(r)) > 0.01);
-  }
+type Part = { outer: Ring; holes: Ring[] };
+
+/** Groups rings into outer rings (CCW) each with its holes (CW). Slivers under 0.01 m² are dropped. */
+function toParts(rings: Ring[]): Part[] {
+  rings = rings.filter((r) => r.length >= 3 && Math.abs(signedArea(r)) > 0.01);
   const outers = rings.filter((r) => signedArea(r) > 0).map((r) => ({ outer: r, holes: [] as Ring[], area: signedArea(r) }));
   for (const h of rings.filter((r) => signedArea(r) < 0)) {
     const host = outers.filter((o) => pointInRing(h[0], o.outer)).sort((x, y) => x.area - y.area)[0];
     host?.holes.push(h);
   }
-  return outers;
+  return outers.map(({ outer, holes }) => ({ outer, holes }));
 }
+
+/** a (op) b, as parts. Non-zero fill on both sides, so holes (CW) inside outers (CCW) stay holes. */
+function clipParts(a: MultiRing, b: MultiRing, op: "difference" | "intersection"): Part[] {
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(a.map(toPath), ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(b.map(toPath), ClipperLib.PolyType.ptClip, true);
+  const sol: Paths = [];
+  const type = op === "difference" ? ClipperLib.ClipType.ctDifference : ClipperLib.ClipType.ctIntersection;
+  c.Execute(type, sol, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return toParts(fromPaths(sol));
+}
+
+/** a − b as outer rings (CCW) each with its holes (CW). */
+function difference(a: MultiRing, b: MultiRing | null): Part[] {
+  return !b || !b.length ? toParts(a) : clipParts(a, b, "difference");
+}
+
+const partRings = (parts: Part[]): MultiRing => parts.flatMap((p) => [p.outer, ...p.holes]);
 
 /** Inset (negative delta) or grow a polygon by delta metres, mitred corners. Empty if nothing is left. */
 export function offsetPolygon(poly: MultiRing, delta: number): MultiRing {
@@ -106,52 +117,174 @@ function shade(nx: number, ny: number, nz: number): number {
   return 0.62 + 0.38 * Math.max(0, nx * LIGHT.x + ny * LIGHT.y + nz * LIGHT.z);
 }
 
+/** Collects triangles with baked per-vertex shading into one non-indexed geometry. */
+class SolidBuilder {
+  private readonly pos: number[] = [];
+  private readonly col: number[] = [];
+  private readonly base: THREE.Color;
+  constructor(colour: number) { this.base = new THREE.Color(colour); }
+
+  tri(a: number[], b: number[], c: number[]) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz);
+    if (l < 1e-9) return; // degenerate (a wall end of zero height): nothing to draw
+    nx /= l; ny /= l; nz /= l;
+    const k = shade(nx, ny, nz);
+    this.pos.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) this.col.push(this.base.r * k, this.base.g * k, this.base.b * k);
+  }
+
+  /** A horizontal or sloped face over `parts`, with z per vertex from `z`. Facing up, or down when `up` is false. */
+  face(parts: Part[], z: (x: number, y: number) => number, up: boolean) {
+    for (const { outer, holes } of parts) {
+      const contour = dedupe(outer).map(([x, y]) => new THREE.Vector2(x, y));
+      const hs = holes.map((h) => dedupe(h).map(([x, y]) => new THREE.Vector2(x, y)));
+      const all = [...contour, ...hs.flat()];
+      const zs = all.map((v) => z(v.x, v.y));
+      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, hs)) {
+        const A = [all[i].x, all[i].y, zs[i]], B = [all[j].x, all[j].y, zs[j]], C = [all[k].x, all[k].y, zs[k]];
+        // triangulateShape keeps the contour's winding (CCW from above = facing up).
+        if (up) this.tri(A, B, C); else this.tri(A, C, B);
+      }
+    }
+  }
+
+  /** A vertical wall on p→q from z0 up to zp at p and zq at q. CCW ring: the outward normal is to the right of p→q. */
+  wall(p: Pt, q: Pt, z0: number, zp: number, zq: number) {
+    this.tri([p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], zq]);
+    this.tri([p[0], p[1], z0], [q[0], q[1], zq], [p[0], p[1], zp]);
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    return g;
+  }
+}
+
+/** Drops repeated consecutive points (earcut dislikes them). */
+function dedupe(r: Ring): Ring {
+  const out = r.filter((p, i) => {
+    const q = r[(i + r.length - 1) % r.length];
+    return Math.abs(p[0] - q[0]) > 1e-6 || Math.abs(p[1] - q[1]) > 1e-6;
+  });
+  return out.length >= 3 ? out : r;
+}
+
 /**
  * One closed solid for a stack of bands, with no inner faces: walls per band, the full floor under the lowest
  * band, and at each step only the part of a band's roof that the band above does not cover (and the part of a
  * band's underside that hangs over the band below). Non-indexed, with baked per-vertex shading.
  */
 export function solidGeometry(bands: Band[], colour: number): THREE.BufferGeometry {
-  const pos: number[] = [], col: number[] = [];
-  const base = new THREE.Color(colour);
-  const tri = (a: number[], b: number[], c: number[]) => {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    const k = shade(nx, ny, nz);
-    pos.push(...a, ...b, ...c);
-    for (let i = 0; i < 3; i++) col.push(base.r * k, base.g * k, base.b * k);
-  };
-  const cap = (parts: { outer: Ring; holes: Ring[] }[], z: number, up: boolean) => {
-    for (const { outer, holes } of parts) {
-      const contour = outer.map(([x, y]) => new THREE.Vector2(x, y));
-      const hs = holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
-      const all = [...contour, ...hs.flat()];
-      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, hs)) {
-        const A = [all[i].x, all[i].y, z], B = [all[j].x, all[j].y, z], C = [all[k].x, all[k].y, z];
-        // triangulateShape keeps the contour's winding (CCW from above = facing up).
-        if (up) tri(A, B, C); else tri(A, C, B);
-      }
-    }
-  };
+  const sb = new SolidBuilder(colour);
   bands.forEach((b, i) => {
     const below = i > 0 && Math.abs(bands[i - 1].z1 - b.z0) < 1e-6 ? bands[i - 1] : null;
     const above = i < bands.length - 1 && Math.abs(bands[i + 1].z0 - b.z1) < 1e-6 ? bands[i + 1] : null;
     for (const r of b.polygon) {
-      for (let k = 0; k < r.length; k++) {
-        const p = r[k], q = r[(k + 1) % r.length];
-        // CCW ring: outward normal is to the right of p→q, so p0,q0,q1 faces out.
-        tri([p[0], p[1], b.z0], [q[0], q[1], b.z0], [q[0], q[1], b.z1]);
-        tri([p[0], p[1], b.z0], [q[0], q[1], b.z1], [p[0], p[1], b.z1]);
+      for (let k = 0; k < r.length; k++) sb.wall(r[k], r[(k + 1) % r.length], b.z0, b.z1, b.z1);
+    }
+    sb.face(difference(b.polygon, above?.polygon ?? null), () => b.z1, true);
+    sb.face(difference(b.polygon, below?.polygon ?? null), () => b.z0, false);
+  });
+  return sb.geometry();
+}
+
+/**
+ * MR55 ข้อ 44's height plane for the envelope drawing: H(p) = 2 × (rowM + distance from p to the road edge a→b),
+ * local metres. The core cuts each level with a buffer of that edge (a strip plus discs at its ends, offset.ts
+ * edgeBuffers), so the distance is to the segment: a plane beside the edge, a cone beyond each end.
+ */
+export interface HeightPlane { a: Pt; b: Pt; rowM: number }
+
+const PLANE_ARC_STEPS = 48; // per half circle, for the cap contour beyond the road edge's ends
+const CONE_WEDGE_DEG = 6;   // the cone beyond an end is drawn as planar wedges this wide (< 1 cm off over 30 m)
+
+/**
+ * The allowed envelope as one continuous solid (not floor slabs): the footprint `F` (the setback footprint, the
+ * lowest level) up to min(cap, H(x, y)). Where H < cap the roof is the sloped height plane, elsewhere it is flat at
+ * `cap` (the top floor, or the class / GFA limit that ends the levels). Walls run up the footprint boundary to the
+ * roof edge. The roof is split along the line H = cap, so the only creases are real ones: the plane meets the flat
+ * cap, the roof meets the walls, the walls meet each other. With `plane` null the solid is a prism.
+ * The core's stepped levels lie inside this solid: level n keeps the points where H ≥ its top (envelope.ts slice).
+ */
+export function envelopeGeometry(
+  footprint: MultiRing, cap: number, plane: HeightPlane | null, colour: number, base = 0,
+): THREE.BufferGeometry {
+  const F = footprint.filter((r) => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6).map(ccw);
+  const sb = new SolidBuilder(colour);
+  if (!F.length || !(cap > base)) return sb.geometry();
+
+  let flat: Part[] = toParts(F);
+  const sloped: Part[] = [];
+  let zTop = (_x: number, _y: number) => cap;
+  const L = plane ? Math.hypot(plane.b[0] - plane.a[0], plane.b[1] - plane.a[1]) : 0;
+  const dCap = plane ? cap / 2 - Math.max(0, plane.rowM) : 0; // distance from the road edge at which H = cap
+  if (plane && L > 1e-6 && dCap > 0) {
+    const { a, b } = plane, W = Math.max(0, plane.rowM);
+    const u: Pt = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: Pt = [-u[1], u[0]];
+    const at = (o: Pt, dir: Pt, r: number): Pt => [o[0] + dir[0] * r, o[1] + dir[1] * r];
+    const polar = (o: Pt, ang: number, r: number): Pt => [o[0] + Math.cos(ang) * r, o[1] + Math.sin(ang) * r];
+    const dist = (x: number, y: number) => {
+      const t = (x - a[0]) * u[0] + (y - a[1]) * u[1];
+      if (t <= 0) return Math.hypot(x - a[0], y - a[1]);
+      if (t >= L) return Math.hypot(x - b[0], y - b[1]);
+      return Math.abs((x - a[0]) * n[0] + (y - a[1]) * n[1]);
+    };
+    zTop = (x, y) => {
+      const h = 2 * (W + dist(x, y));
+      return h >= cap - 1e-3 ? cap : Math.max(base, h);
+    };
+    // The cap contour H = cap: a stadium of radius dCap round the road edge. Its arcs are drawn circumscribed (chords
+    // tangent to the circle), so every point on or outside the polygon has H ≥ cap: zTop is the same function on
+    // both sides of the contour, and the flat and sloped roof parts meet without a crack.
+    const thN = Math.atan2(n[1], n[0]), step = Math.PI / PLANE_ARC_STEPS, rArc = dCap / Math.cos(step / 2);
+    const stadium: Ring = [at(a, n, dCap), at(b, n, dCap)];
+    for (let k = 0; k < PLANE_ARC_STEPS; k++) stadium.push(polar(b, thN - (k + 0.5) * step, rArc));
+    stadium.push(at(b, n, -dCap), at(a, n, -dCap));
+    for (let k = 0; k < PLANE_ARC_STEPS; k++) stadium.push(polar(a, thN + Math.PI - (k + 0.5) * step, rArc));
+    // Partition the footprint the same way for the flat and the sloped roof, so both sides of every seam have the
+    // same vertices: the strip beside the edge (one plane) and thin wedges beyond each end (the cone, drawn planar).
+    const R = Math.max(dCap, ...F.flat().map(([x, y]) => dist(x, y))) + 1;
+    const cells: Ring[] = [[at(a, n, R), at(b, n, R), at(b, n, -R), at(a, n, -R)]];
+    const m = Math.ceil(180 / CONE_WEDGE_DEG), d = Math.PI / m, Rw = R / Math.cos(d / 2);
+    for (const [o, th0] of [[b, thN], [a, thN + Math.PI]] as [Pt, number][]) {
+      for (let k = 0; k < m; k++) cells.push([o, polar(o, th0 - k * d, Rw), polar(o, th0 - (k + 1) * d, Rw)]);
+    }
+    const S = [ccw(stadium)];
+    flat = [];
+    for (const cell of cells) {
+      const inCell = partRings(clipParts(F, [ccw(cell)], "intersection"));
+      if (!inCell.length) continue;
+      flat.push(...clipParts(inCell, S, "difference"));
+      sloped.push(...clipParts(inCell, S, "intersection"));
+    }
+  }
+
+  sb.face(flat, zTop, true);
+  sb.face(sloped, zTop, true);
+  // The floor uses the same parts as the roof, so its outline has the same vertices as the walls' feet (no T-joins).
+  sb.face([...flat, ...sloped], () => base, false);
+  // Walls on every roof-part edge that lies on the footprint boundary, so their tops meet the roof vertex for vertex.
+  const edges: [Pt, Pt][] = F.flatMap((r) => r.map((p, i) => [p, r[(i + 1) % r.length]] as [Pt, Pt]));
+  const onEdge = (p: Pt, e: [Pt, Pt]) => segDist(p, e[0], e[1]) < 2e-3;
+  for (const part of [...flat, ...sloped]) {
+    for (const r of [part.outer, ...part.holes]) {
+      for (let i = 0; i < r.length; i++) {
+        const p = r[i], q = r[(i + 1) % r.length];
+        if (edges.some((e) => onEdge(p, e) && onEdge(q, e))) sb.wall(p, q, base, zTop(p[0], p[1]), zTop(q[0], q[1]));
       }
     }
-    cap(difference(b.polygon, above?.polygon ?? null), b.z1, true);
-    cap(difference(b.polygon, below?.polygon ?? null), b.z0, false);
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  return g;
+  }
+  return sb.geometry();
+}
+
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
 /** Thin lines round the design at every floor level between its bottom and its roof. */
@@ -222,8 +355,19 @@ export class MassingLayer implements CustomLayerInterface {
     this.renderer.autoClear = false;
   }
 
+  /**
+   * A style swap removes the layer. Free its GPU side while the renderer that uploaded it still exists: disposing a
+   * geometry or material makes that renderer delete its buffers, VAOs and programs. The CPU-side geometry is kept,
+   * so a re-add after the swap uploads it again on the first frame. The GL context itself belongs to MapLibre.
+   */
   onRemove() {
-    this.renderer = null; // the GL context belongs to MapLibre; geometries are kept for a re-add after a style swap
+    if (!this.renderer) return;
+    for (const g of [this.envelopeGroup, this.designGroup]) {
+      for (const c of g.children) (c as THREE.Mesh | THREE.LineSegments).geometry.dispose();
+    }
+    for (const m of [this.envelopeMat, this.envelopeEdgeMat, this.designMat, this.designLineMat]) m.dispose();
+    this.renderer.dispose();
+    this.renderer = null;
   }
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
@@ -243,9 +387,13 @@ export class MassingLayer implements CustomLayerInterface {
     }
   }
 
-  /** Envelope levels in local metres around `origin` (the plot centroid). Rebuilt only when they change. */
-  setEnvelope(origin: LngLat | null, slabs: Slab[]) {
-    const k = key([origin, slabs]);
+  /**
+   * Envelope levels in local metres around `origin` (the plot centroid), and the height plane that shapes them
+   * (null when it is switched off). Drawn as one continuous solid (envelopeGeometry), never one slab per level.
+   * Rebuilt only when they change.
+   */
+  setEnvelope(origin: LngLat | null, slabs: Slab[], plane: HeightPlane | null = null) {
+    const k = key([origin, slabs, plane]);
     if (k === this.envelopeKey) return;
     this.envelopeKey = k;
     const t0 = performance.now();
@@ -253,9 +401,15 @@ export class MassingLayer implements CustomLayerInterface {
     this.clear(this.envelopeGroup);
     const bands = mergeBands(slabs);
     if (bands.length) {
-      const g = solidGeometry(bands, ENVELOPE_COLOUR);
+      // The core's levels differ only where the height plane cuts them (envelope.ts slice), so the solid is the
+      // lowest level's footprint up to min(top, plane). Without the plane they are all equal: one prism.
+      const top = bands[bands.length - 1].z1;
+      const g = plane || bands.length === 1
+        ? envelopeGeometry(bands[0].polygon, top, plane, ENVELOPE_COLOUR, bands[0].z0)
+        : solidGeometry(bands, ENVELOPE_COLOUR);
       const mesh = new THREE.Mesh(g, this.envelopeMat);
       mesh.renderOrder = 2;
+      // Edges only where the faces meet at more than 20°: the silhouette and real creases, never a seam inside a face.
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), this.envelopeEdgeMat);
       edges.renderOrder = 3;
       this.envelopeGroup.add(mesh, edges);

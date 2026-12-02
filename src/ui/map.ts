@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre finds its worker next to its own module; once bundled it is not there, so point at the emitted file.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { LngLat } from "./data";
-import { MassingLayer, type Slab } from "./massing3d";
+import { MassingLayer, type HeightPlane, type Slab } from "./massing3d";
 
 setWorkerUrl(workerUrl);
 
@@ -136,8 +136,8 @@ export class SiteLayers {
     });
   }
 
-  /** Envelope levels in local metres around `origin` (the plot centroid); [] clears it. */
-  setEnvelope(origin: LngLat | null, floors: Slab[]) { this.massing.setEnvelope(origin, floors); }
+  /** Envelope levels in local metres around `origin` (the plot centroid) and their height plane; [] clears it. */
+  setEnvelope(origin: LngLat | null, floors: Slab[], plane: HeightPlane | null = null) { this.massing.setEnvelope(origin, floors, plane); }
 
   /** The selected design's levels in local metres around `origin`; [] clears it. */
   setDesign(origin: LngLat | null, floors: Slab[]) { this.massing.setDesign(origin, floors); }
