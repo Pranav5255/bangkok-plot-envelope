@@ -355,7 +355,7 @@ describe("core pipeline properties (seeded fuzz, 300 cases each)", () => {
   }, 60_000);
 });
 
-// --- Named regressions: minimal plots shrunk by hand from failing random cases (DECISIONS D-25). ---
+// --- Named regressions: minimal plots shrunk by hand from failing random cases (DECISIONS D-A08). ---
 describe("property regressions", () => {
   const plain = (o: Partial<c.SiteContext>): Case => ({
     seed: -1, shape: "rect",
