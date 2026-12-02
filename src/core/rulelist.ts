@@ -2,7 +2,7 @@
 // affects: "envelope" = the rule shapes the 3D envelope or its allowed GFA; "check" = it is checked per design.
 
 import { LOWRISE_ARTICLE, minFloorHeightM } from "./checks";
-import { computeEnvelope, switchedOff, TOGGLEABLE_RULES } from "./envelope";
+import { computeEnvelope, roadEdges, switchedOff, TOGGLEABLE_RULES } from "./envelope";
 import { plotArea } from "./geometry";
 import {
   condoTier, condoTierStatus, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
@@ -49,7 +49,13 @@ export function applicableRules(ctx: SiteContext): Rule[] {
     ? Math.hypot(ctx.plot[(ctx.roadEdge + 1) % n][0] - ctx.plot[ctx.roadEdge][0], ctx.plot[(ctx.roadEdge + 1) % n][1] - ctx.plot[ctx.roadEdge][1])
     : NaN;
   // Road setback for any building over 2 storeys or 8 m (every condo or office this tool designs).
-  const roadSb = roadSetbackM(W, { storeys: 3, heightM: 9, floorAreaM2: 3 * plotM2, isHouse: false });
+  const roadSbOf = (w: number) => roadSetbackM(w, { storeys: 3, heightM: 9, floorAreaM2: 3 * plotM2, isHouse: false });
+  const roadSb = roadSbOf(W);
+  // Corner plots (DECISIONS D-22): every road edge after the main one gets its own setback and height-plane rule,
+  // and with more than one road each title names its edge.
+  const roads = roadEdges(ctx, n);
+  const corner = roads.length > 1;
+  const edgeTag = (edge: number, main: boolean) => (corner ? `, edge ${edge}${main ? " (main road)" : ""}` : "");
   const gateRow = r.far * plotM2 > 30_000 ? 18 : 10;
   const bcPct = residential ? 30 : 10;
 
@@ -62,8 +68,11 @@ export function applicableRules(ctx: SiteContext): Rule[] {
       value: r.permeablePctOfOpen, unit: "% of open space", source: zs, affects: "check" },
     { id: "open-space-bc", title: `Building-control open space ≥ ${bcPct}% of the land and of the largest floor (stricter binds)`,
       value: bcPct, unit: "%", source: SRC.mr55("ข้อ 33; BKK Ordinance ข้อ 52"), affects: "check" },
-    { id: "road-setback", title: `Setback from the road boundary on a ${fmt(W)} m road (buildings over 2 storeys or 8 m)`,
+    { id: "road-setback", title: `Setback from the road boundary on a ${fmt(W)} m road (buildings over 2 storeys or 8 m)${edgeTag(ctx.roadEdge, true)}`,
       value: roadSb, unit: "m", source: SRC.mr55("ข้อ 41 (BKK Ordinance ข้อ 50)"), affects: "envelope" },
+    ...roads.slice(1).map(({ edge, rowM }): Rule => ({
+      id: `road-setback-edge-${edge}`, title: `Setback from the road boundary on a ${fmt(rowM)} m road (buildings over 2 storeys or 8 m)${edgeTag(edge, false)}`,
+      value: roadSbOf(rowM), unit: "m", source: SRC.mr55("ข้อ 41 (BKK Ordinance ข้อ 50)"), affects: "envelope" })),
     { id: "side-setback", title: "Side and rear setback for walls with openings: 2 m up to 9 m tall, 3 m below 23 m",
       value: sideSetbackM(HIGH_RISE_M - 1), unit: "m", source: SRC.mr55("ข้อ 50"), affects: "envelope" },
     { id: "highrise-setback", title: "High-rise (≥ 23 m) or extra-large (≥ 10,000 m²): 6 m from every boundary",
@@ -71,8 +80,12 @@ export function applicableRules(ctx: SiteContext): Rule[] {
     { id: "highrise-gate", title: `High-rise or extra-large needs ≥ 12 m of frontage on a road with ROW ≥ ${gateRow} m`
         + (Number.isFinite(frontageM) ? ` (this plot: ${fmt(frontageM)} m on ${fmt(W)} m: ${frontageM >= 12 && W >= gateRow ? "allowed" : "not allowed"})` : ""),
       value: gateRow, unit: "m ROW", source: SRC.mr33("ข้อ 2"), affects: "envelope" },
-    { id: "height-plane", title: "Height ≤ 2 × (road width + distance from the road); this is the limit at the road boundary",
+    { id: "height-plane", title: `Height ≤ 2 × (road width + distance from the road); this is the limit at the road boundary${edgeTag(ctx.roadEdge, true)}`,
       value: 2 * W, unit: "m", source: SRC.mr55("ข้อ 44"), affects: "envelope" },
+    ...roads.slice(1).map(({ edge, rowM }): Rule => ({
+      id: `height-plane-edge-${edge}`,
+      title: `Height ≤ 2 × (road width + distance from the road); this is the limit at the boundary of the ${fmt(rowM)} m road${edgeTag(edge, false)}`,
+      value: 2 * rowM, unit: "m", source: SRC.mr55("ข้อ 44"), affects: "envelope" })),
   ];
 
   if (ctx.type === "lowrise") {
@@ -123,7 +136,10 @@ export function applicableRules(ctx: SiteContext): Rule[] {
   const envOf = (c: SiteContext) => computeEnvelope(c);
   for (const rule of rules) {
     const toggleable = (TOGGLEABLE_RULES as readonly string[]).includes(rule.id);
-    rule.enabled = !(toggleable && off.has(rule.id as (typeof TOGGLEABLE_RULES)[number]));
+    // A corner plot's per-edge rule (`road-setback-edge-1`) follows its rule's switch, which covers every road edge;
+    // its GFA effect is the one on the main rule.
+    const baseId = rule.id.replace(/-edge-\d+$/, "");
+    rule.enabled = !off.has(baseId as (typeof TOGGLEABLE_RULES)[number]);
     if (!toggleable || rule.affects !== "envelope") continue;
     base ??= envOf(ctx);
     const other = envOf(withRule(ctx, rule.id, !rule.enabled));

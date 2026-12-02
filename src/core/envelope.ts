@@ -45,13 +45,39 @@ export function switchedOff(ctx: SiteContext): Set<ToggleableRule> {
 }
 
 const area = (m: MultiRing) => m.reduce((s, r) => s + plotArea(r), 0);
+
+/** Corner plots: at most this many SiteContext.extraRoads are used (DECISIONS D-22). */
+export const MAX_EXTRA_ROADS = 3;
+
+/** One plot edge that faces a public road, with that road's right-of-way. */
+export interface RoadEdge { edge: number; rowM: number }
+
+/**
+ * The plot's road edges for an `n`-edge plot: the main road (ctx.roadEdge, ctx.roadRowM) first, then the first
+ * MAX_EXTRA_ROADS usable ctx.extraRoads. An extra entry is skipped if it is not an object, its edge is not an integer
+ * in [0, n), it is the main road edge or an edge already listed, or its rowM is not a finite number ≥ 0. Never throws.
+ */
+export function roadEdges(ctx: SiteContext, n: number): RoadEdge[] {
+  const out: RoadEdge[] = [{ edge: ctx.roadEdge, rowM: ctx.roadRowM }];
+  if (!Array.isArray(ctx.extraRoads)) return out;
+  for (const r of ctx.extraRoads as unknown[]) {
+    if (out.length > MAX_EXTRA_ROADS) break;
+    if (!r || typeof r !== "object") continue;
+    const { edge, rowM } = r as Partial<RoadEdge>;
+    if (typeof edge !== "number" || !Number.isInteger(edge) || edge < 0 || edge >= n) continue;
+    if (typeof rowM !== "number" || !Number.isFinite(rowM) || rowM < 0) continue;
+    if (out.some((o) => o.edge === edge)) continue;
+    out.push({ edge, rowM });
+  }
+  return out;
+}
 const segLen = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** One way to build on the plot: a height class with its side setback, road setback and height limit. */
 interface Scheme {
   kind: "high" | "mid" | "low";
   side: number;         // every non-road edge
-  road: number;         // road edge before the height plane
+  roads: number[];      // each road edge (same order as roadEdges) before the height plane
   sideId: "side-setback" | "highrise-setback";
   roadId: "road-setback" | "side-setback" | "highrise-setback";
   fits: (top: number) => boolean; // may a floor with this top be part of the building?
@@ -69,32 +95,36 @@ interface Sliced { floors: EnvelopeFloor[]; planeCut: boolean; heightCut: boolea
  */
 interface PlaneOff { topM: number; capM2: number }
 
-function slice(ctx: SiteContext, s: Scheme, f2f: number, planeOff: PlaneOff | null): Sliced {
+function slice(ctx: SiteContext, roads: RoadEdge[], s: Scheme, f2f: number, planeOff: PlaneOff | null): Sliced {
   const plot = ctx.plot, n = plot.length;
-  const dist = plot.map((_, i) => (i === ctx.roadEdge ? s.road : s.side));
-  // Base footprint with the fixed setbacks; each level then only removes a wider road-edge buffer, and the
-  // levels shrink monotonically, so level n+1 = level n − buffer(road edge, d_{n+1}).
+  const dist = plot.map(() => s.side);
+  roads.forEach((r, k) => { dist[r.edge] = s.roads[k]; });
+  // Base footprint with the fixed setbacks; each level then only removes wider road-edge buffers, and the
+  // levels shrink monotonically, so level n+1 = level n − ∪ buffer(road edge k, d_k,{n+1}).
   // The plot passed validatePlot (computeEnvelope), so redundant discs may be skipped (offset.ts discRedundant).
   let current = subtract(plotPaths(plot), edgeBuffers(plot, dist, true));
-  const roadOnly = (d: number) => {
-    const ds = new Array(n).fill(0);
-    ds[ctx.roadEdge] = d;
-    return edgeBuffers(plot, ds, true);
-  };
   const floors: EnvelopeFloor[] = [];
   let planeCut = false;
   let heightCut = false;
-  let lastRoad = s.road;
+  const lastRoad = s.roads.slice();
   let sum = 0;
   for (let level = 1; level <= MAX_LEVELS; level++) {
     const top = level * f2f;
     if (!s.fits(top)) { heightCut = true; break; }
     if (planeOff && top > planeOff.topM && sum >= planeOff.capM2) break;
-    // MR55 ข้อ 44 at the floor's top: top ≤ 2 (W + d)  ⇔  d ≥ top/2 − W.
-    const dRoad = planeOff ? s.road : Math.max(s.road, top / 2 - ctx.roadRowM);
-    if (dRoad > lastRoad) {
-      current = subtract(current, roadOnly(dRoad));
-      lastRoad = dRoad;
+    // MR55 ข้อ 44 at the floor's top, for each road k: top ≤ 2 (W_k + d_k)  ⇔  d_k ≥ top/2 − W_k. Meeting every
+    // road's plane is the same as keeping the lowest plane at each point (corner plots, DECISIONS D-22).
+    let ds: number[] | null = null;
+    roads.forEach((r, k) => {
+      const dRoad = planeOff ? s.roads[k] : Math.max(s.roads[k], top / 2 - r.rowM);
+      if (dRoad > lastRoad[k]) {
+        ds ??= new Array(n).fill(0);
+        ds[r.edge] = dRoad;
+        lastRoad[k] = dRoad;
+      }
+    });
+    if (ds) {
+      current = subtract(current, edgeBuffers(plot, ds, true));
       planeCut = true;
     }
     const polygon = toMultiRing(current);
@@ -137,6 +167,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const f2f = ctx.floorToFloorM ?? (ctx.type === "office" ? 3.6 : 3.0);
   if (!Number.isFinite(f2f) || f2f <= 0) return emptyEnvelope(["input"]);
   const W = Math.max(0, ctx.roadRowM);
+  // The main road first; corner plots add up to MAX_EXTRA_ROADS more, each with its own ROW (types.ts extraRoads).
+  const roads = roadEdges(ctx, n);
   const plotM2 = plotArea(plot);
   const frontageM = segLen(plot[ctx.roadEdge], plot[(ctx.roadEdge + 1) % n]);
   const farCap = rules.far * plotM2;
@@ -151,22 +183,23 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const lowRiseCap = ctx.type === "lowrise" && !off.has("lowrise-height");
   const gateCapM2 = gateFull.allowed ? Infinity : GATE_TIER_M2;
 
+  // MR55 ข้อ 41 for a building of this height and storeys, on each road edge's own right-of-way.
   const tall = (heightM: number, storeys: number) =>
-    roadSetbackM(W, { storeys, heightM, floorAreaM2: storeys * plotM2, isHouse: false });
+    roads.map((r) => roadSetbackM(Math.max(0, r.rowM), { storeys, heightM, floorAreaM2: storeys * plotM2, isHouse: false }));
   const schemes: Scheme[] = [];
-  // Road edge: the MR55 ข้อ 41 setback, or with `road-setback` off the side setback of the class.
-  const roadOf = (side: number, sideId: Scheme["sideId"], row41: number): Pick<Scheme, "road" | "roadId"> =>
-    off.has("road-setback") ? { road: side, roadId: sideId } : { road: row41, roadId: "road-setback" };
+  // Road edges: the MR55 ข้อ 41 setback, or with `road-setback` off the side setback of the class.
+  const roadOf = (side: number, sideId: Scheme["sideId"], row41: number[]): Pick<Scheme, "roads" | "roadId"> =>
+    off.has("road-setback") ? { roads: row41.map(() => side), roadId: sideId } : { roads: row41, roadId: "road-setback" };
   if (highAllowed && !lowRiseCap) {
     if (off.has("highrise-setback")) {
       // MR33 ข้อ 4 off: the MR55 ข้อ 50 side setback (3 m, its class above 9 m) and the ข้อ 41 road setback.
       const side = sideSetbackM(HIGH_RISE_M - 1);
       schemes.push({ kind: "high", side, sideId: "side-setback", ...roadOf(side, "side-setback", tall(HIGH_RISE_M, 8)), fits: () => true });
     } else {
-      // MR33 ข้อ 4: 6 m from every boundary, the road edge included (more if ข้อ 41 asks for more).
+      // MR33 ข้อ 4: 6 m from every boundary, the road edges included (more if ข้อ 41 asks for more).
       const side = sideSetbackM(HIGH_RISE_M);
       schemes.push({
-        kind: "high", side, road: off.has("road-setback") ? side : Math.max(side, tall(HIGH_RISE_M, 8)),
+        kind: "high", side, roads: tall(HIGH_RISE_M, 8).map((d) => (off.has("road-setback") ? side : Math.max(side, d))),
         sideId: "highrise-setback", roadId: "highrise-setback", fits: () => true,
       });
     }
@@ -225,7 +258,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     const planeOff = off.has("height-plane")
       ? { topM: planeOffTop(), capM2: Math.min(...capLimits(s.kind === "high").map((l) => l.value)) }
       : null;
-    sliced = slice(ctx, s, f2f, planeOff);
+    sliced = slice(ctx, roads, s, f2f, planeOff);
     chosen = s;
     if (sliced.floors.length > 0) break;
   }
@@ -235,13 +268,14 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     const s = chosen ?? schemes[schemes.length - 1];
     const binding: string[] = [];
     if (s) {
-      const dRoad = off.has("height-plane") ? s.road : Math.max(s.road, f2f / 2 - W);
-      const roadAlone = plot.map((_, i) => (i === ctx.roadEdge ? dRoad : 0));
-      const sideAlone = plot.map((_, i) => (i === ctx.roadEdge ? 0 : s.side));
+      const dRoads = roads.map((r, k) => (off.has("height-plane") ? s.roads[k] : Math.max(s.roads[k], f2f / 2 - r.rowM)));
+      const roadAlone = plot.map(() => 0);
+      const sideAlone = plot.map(() => s.side);
+      roads.forEach((r, k) => { roadAlone[r.edge] = dRoads[k]; sideAlone[r.edge] = 0; });
       const roadEmpties = area(setbackFootprint(plot, roadAlone)) <= MIN_FLOOR_M2;
       const sideEmpties = area(setbackFootprint(plot, sideAlone)) <= MIN_FLOOR_M2;
       if (sideEmpties) binding.push(s.sideId);
-      if (roadEmpties) binding.push(dRoad > s.road ? "height-plane" : s.roadId);
+      if (roadEmpties) binding.push(dRoads.some((d, k) => d > s.roads[k]) ? "height-plane" : s.roadId);
       if (!sideEmpties && !roadEmpties) binding.push(s.sideId, s.roadId);
     }
     if (!highAllowed) binding.push("highrise-gate");

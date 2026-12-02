@@ -8,7 +8,7 @@ import {
   condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
-import { switchedOff } from "./envelope";
+import { roadEdges, switchedOff } from "./envelope";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { BuildingType, Check, Design, MultiRing, Ring, SiteContext } from "./types";
 import { assumptionsOf } from "./yield";
@@ -95,13 +95,21 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   const gfa = d.gfa;
   const heightM = d.heightM;
   const isHigh = heightM >= HIGH_RISE_M || gfa >= EXTRA_LARGE_M2;
-  const roadEdges = [ctx.roadEdge];
-  const otherEdges = plot.map((_, i) => i).filter((i) => i !== ctx.roadEdge);
+  // The main road first, then a corner plot's extra roads (DECISIONS D-22); each road edge is checked on its own.
+  const roads = roadEdges(ctx, n);
+  const corner = roads.length > 1;
+  const otherEdges = plot.map((_, i) => i).filter((i) => !roads.some((r) => r.edge === i));
   const residential = ctx.type !== "office";
   // Floors often share one polygon object (designs.ts), so distances are cached per polygon.
-  const roadCache = new Map<MultiRing, number>(), sideCache = new Map<MultiRing, number>();
-  const roadDist = (m: MultiRing) => { let v = roadCache.get(m); if (v === undefined) roadCache.set(m, (v = polyToEdges(m, plot, roadEdges))); return v; };
-  const sideDist = (m: MultiRing) => { let v = sideCache.get(m); if (v === undefined) sideCache.set(m, (v = polyToEdges(m, plot, otherEdges))); return v; };
+  const distTo = (edges: number[]) => {
+    const cache = new Map<MultiRing, number>();
+    return (m: MultiRing) => { let v = cache.get(m); if (v === undefined) cache.set(m, (v = polyToEdges(m, plot, edges))); return v; };
+  };
+  const roadDists = roads.map((r) => distTo([r.edge]));
+  const sideDist = distTo(otherEdges);
+  // With more than one road, each per-road check names its edge; with one road the labels are as before.
+  const edgeTag = (k: number) => (corner ? `, edge ${roads[k].edge}${k === 0 ? " (main road)" : ""}` : "");
+  const edgeId = (id: string, k: number) => (k === 0 ? id : `${id}-edge-${roads[k].edge}`);
   const zoneSrc = zoneSource(ctx.plan, r.zone);
   const checks: Check[] = [];
 
@@ -145,18 +153,23 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
     act >= legal - EPS ? true : act >= relaxed - EPS ? "flag" : false;
   const offNote = (pass: boolean | "flag", legal: number) => (pass === "flag" ? ` (rule switched off; the law asks ${r2(legal)} m)` : "");
 
-  // Road setback (MR55 ข้อ 41 / BKK ข้อ 50); a high-rise needs 6 m from every boundary (MR33 ข้อ 4).
+  // Road setback (MR55 ข้อ 41 / BKK ข้อ 50); a high-rise needs 6 m from every boundary (MR33 ข้อ 4). One check per
+  // road edge, each with its own road's width (a corner plot's extra roads get ids `road-setback-edge-<i>`).
   const size = { storeys: floors.length, heightM, floorAreaM2: gfa, isHouse: false };
-  const roadReq = Math.max(roadSetbackM(W, size), isHigh ? sideSetbackM(HIGH_RISE_M) : 0);
   const sideRelaxed = isHigh ? (off.has("highrise-setback") ? sideSetbackM(HIGH_RISE_M - 1) : sideSetbackM(HIGH_RISE_M)) : sideSetbackM(heightM);
-  const roadRelaxed = off.has("road-setback") ? sideRelaxed
-    : Math.max(roadSetbackM(W, size), isHigh && !off.has("highrise-setback") ? sideSetbackM(HIGH_RISE_M) : 0);
-  const roadAct = floors.reduce((m, f) => Math.min(m, roadDist(f.polygon)), Infinity);
-  const roadPass = graded(roadAct, roadReq, Math.min(roadReq, roadRelaxed));
-  checks.push({
-    id: "road-setback", label: `Distance from the road boundary ≥ ${r2(roadPass === "flag" ? roadRelaxed : roadReq)} m${offNote(roadPass, roadReq)}`,
-    required: roadPass === "flag" ? roadRelaxed : roadReq, actual: roadAct,
-    pass: roadPass, source: isHigh && roadReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 41"),
+  roads.forEach(({ rowM }, k) => {
+    const w = k === 0 ? W : rowM;
+    const roadReq = Math.max(roadSetbackM(w, size), isHigh ? sideSetbackM(HIGH_RISE_M) : 0);
+    const roadRelaxed = off.has("road-setback") ? sideRelaxed
+      : Math.max(roadSetbackM(w, size), isHigh && !off.has("highrise-setback") ? sideSetbackM(HIGH_RISE_M) : 0);
+    const roadAct = floors.reduce((m, f) => Math.min(m, roadDists[k](f.polygon)), Infinity);
+    const roadPass = graded(roadAct, roadReq, Math.min(roadReq, roadRelaxed));
+    checks.push({
+      id: edgeId("road-setback", k),
+      label: `Distance from the road boundary ≥ ${r2(roadPass === "flag" ? roadRelaxed : roadReq)} m${edgeTag(k)}${offNote(roadPass, roadReq)}`,
+      required: roadPass === "flag" ? roadRelaxed : roadReq, actual: roadAct,
+      pass: roadPass, source: isHigh && roadReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 41"),
+    });
   });
 
   // Side and rear setbacks for walls with openings (MR55 ข้อ 50; MR33 ข้อ 4 for H ≥ 23 m or extra-large).
@@ -171,19 +184,23 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   });
 
   // Height plane (MR55 ข้อ 44): every floor's top ≤ 2 × (ROW + its distance to the road edge). Report the worst floor.
-  let worst = { top: 0, limit: Infinity, margin: Infinity };
-  for (const f of floors) {
-    const top = f.z + f.h;
-    const limit = 2 * (W + roadDist(f.polygon));
-    if (limit - top < worst.margin) worst = { top, limit, margin: limit - top };
-  }
-  const planeOk = worst.margin >= -EPS;
-  const planeOff = !planeOk && off.has("height-plane");
-  checks.push({
-    id: "height-plane", label: "Height ≤ 2 × (road width + distance from the road) at every floor (m)"
-      + (planeOff ? " (rule switched off; this design breaks it)" : ""),
-    required: Number.isFinite(worst.limit) ? worst.limit : 0, actual: worst.top, pass: planeOk ? true : planeOff ? "flag" : false,
-    source: SRC.mr55("ข้อ 44"),
+  // One check per road edge with that road's width; meeting all of them is meeting the lowest plane (D-22).
+  roads.forEach(({ rowM }, k) => {
+    const w = k === 0 ? W : rowM;
+    let worst = { top: 0, limit: Infinity, margin: Infinity };
+    for (const f of floors) {
+      const top = f.z + f.h;
+      const limit = 2 * (w + roadDists[k](f.polygon));
+      if (limit - top < worst.margin) worst = { top, limit, margin: limit - top };
+    }
+    const planeOk = worst.margin >= -EPS;
+    const planeOff = !planeOk && off.has("height-plane");
+    checks.push({
+      id: edgeId("height-plane", k), label: `Height ≤ 2 × (road width + distance from the road) at every floor${edgeTag(k)} (m)`
+        + (planeOff ? " (rule switched off; this design breaks it)" : ""),
+      required: Number.isFinite(worst.limit) ? worst.limit : 0, actual: worst.top, pass: planeOk ? true : planeOff ? "flag" : false,
+      source: SRC.mr55("ข้อ 44"),
+    });
   });
 
   // High-rise / extra-large land gate (MR33 ข้อ 2).

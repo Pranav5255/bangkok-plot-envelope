@@ -68,8 +68,11 @@ describe("corner plot envelope: each road edge has its own setback and height pl
       env.floors.forEach((f, i) => expect(f.area).toBeCloseTo(want[i].area, 1));
       expect(env.maxHeightM).toBe(want.length * F2F);
       expect(env.geomGfaM2).toBeCloseTo(want.reduce((s, f) => s + f.area, 0), 0);
-      // The side street's height plane is what ends the floors (it is narrower than the 20 m main road).
-      expect(env.binding).toContain("height-plane");
+      // Allowed GFA: the smaller of FAR 7 × 2,400 m² (station within 500 m, so no condo tier) and the envelope's
+      // floor area, which the side street's plane ends; the plane is named as binding when it is the smaller.
+      const geom = want.reduce((s, f) => s + f.area, 0);
+      expect(env.maxGfaM2).toBeCloseTo(Math.min(7 * 2400, geom), 0);
+      expect(env.binding).toContain(geom < 7 * 2400 ? "height-plane" : "far");
       // Every floor point satisfies top ≤ 2 (W + d) for BOTH roads (CONTRACT "Envelope semantics", per road).
       for (const f of env.floors) {
         const top = f.z + F2F;
@@ -206,7 +209,8 @@ describe("corner plot rules and checks use the same per-edge numbers", () => {
 
   test("a design made for the single-road envelope fails the side street's height plane", () => {
     const tall = run(site()).designs.find((d) => d.id === "tower")!;
-    expect(tall.heightM).toBeGreaterThan(81);
+    // Taller than the side street's plane allows at the 6 m strip line (2 × (8 + 6) = 28 m).
+    expect(tall.heightM).toBeGreaterThan(2 * (8 + 6));
     const ks = c.checkDesign(site({ extraRoads: [{ edge: 1, rowM: 8 }] }), tall);
     expect(checkOf(ks, "height-plane-edge-1")!.pass).toBe(false);
     // …and it is still fine against the main road alone.
