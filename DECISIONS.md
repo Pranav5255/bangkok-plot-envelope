@@ -1,1 +1,39 @@
-# Decisions (only choices a reviewer would question)
+# Decisions
+
+Only choices a reviewer would question. Each one has the reason, what was rejected, and what would change it.
+
+## D-1: One zone done properly, with the engine built to take any zone
+- Context: the brief asks for "one zone in Bangkok, done properly". Two candidates were researched and checked on the city's zoning map: พ.3 near BTS On Nut, and ย.10 Phrom Phong–Thong Lo.
+- Chosen: zone rules are a data table and the engine is zone-agnostic. Develop on พ.3. Load ย.10 at about T+12 and compare the two on screen, then pick the headline zone from real output.
+- Rejected: two full parallel builds, which would halve the depth of each. Committing to one zone blind.
+- Would change if: ย.10 shows the rules better on screen.
+
+## D-2: Building types are condo, office and low-rise residential
+- Their rules differ visibly: open space is 30% for residential and 10% for other uses; high-rise rules start at 23 m; only condos have the size-vs-road tiers.
+
+## D-3: Road width is the right-of-way from the BMA road registry, with a fallback and an override
+- Context: none of the 344 OSM vehicle roads near Asok has a `width` tag, and only 40% have `lanes`. The rules use right-of-way (เขตทาง), not carriageway width.
+- Chosen: the BMA registry `ROAD_WIDTH` value; else OSM lanes × 3.5 m; else a default by road class. The user can always type a value, and the UI shows where the width came from.
+- Caveat: the registry contradicts itself in places (Soi 50 is 15.0 m in one layer and 11.5 m in another), so it is not a legal survey. The UI says so.
+
+## D-4: The B.E. 2556 plan by default, with the draft 4th revision as a labelled toggle
+- The 2556 plan is in force. The 4th revision finished its 90-day public display on 9 Nov 2026 and is expected to take effect in 2027.
+- The draft renumbers zones, so the two rule tables are never mixed. If the draft's use rules cannot be sourced reliably, the toggle shows only the verified draft values (zone code, FAR, OSR) and says so.
+
+## D-5: Zone numbers come from the gazette table; the zone code comes from the GIS
+- Context: the city's GIS has wrong values on 2 of 44 พ.3 polygons (พ.3-16 shows FAR 8 / OSR 4; the gazette says 7 / 4.5).
+- Chosen: take the zone code from the polygon, and FAR, OSR and use rules from our table transcribed from the gazette.
+
+## D-6: Open space is checked both ways, and the stricter result binds
+- MR55 ข้อ 33 measures against the largest floor. The BMA ordinance and the high-rise rule measure against land area. Each design's checklist shows both.
+
+## D-7: All site data is baked at build time, not fetched live
+- Context: the public Overpass servers returned "at capacity" or took 117–137 s. Government ArcGIS services can go down.
+- Chosen: bake a dated extract into the app (zones, roads with ROW, stations, buildings), and show the data date in the UI.
+
+## D-8: Surrounding buildings come from Overture, with estimated heights shown honestly
+- Context: Overture has 969 buildings near Asok, against 656 in OSM. 41.6% of OSM buildings have any height tag.
+- Chosen: use the recorded height; else levels × 3.0 m; else a default by building type. Estimated heights are drawn lighter, and the legend gives their share.
+
+## D-9: We never look at other candidates' public repos for this brief
+- The research found several on GitHub. None were opened.
