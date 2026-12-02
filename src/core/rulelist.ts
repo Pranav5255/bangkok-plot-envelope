@@ -21,7 +21,7 @@ function withRule(ctx: SiteContext, id: string, on: boolean): SiteContext {
 }
 
 /**
- * Rule.gfaEffectM2: allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
+ * Rule.gfaEffectM2 (kept for CONTRACT compatibility; the UI reads offEffect, D-22): allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
  * ≥ 0. When the allowed GFA does not move (another cap, usually FAR, binds both ways), it is the envelope floor area
  * the rule takes away instead. For `height-plane` that is counted only up to the plane-on envelope's top level,
  * because with the plane off the column's height is a drawing cut, not a rule (envelope.ts PlaneOff).
@@ -33,6 +33,26 @@ function gfaEffect(id: string, on: Envelope, off: Envelope): number {
     ? off.floors.slice(0, on.floors.length).reduce((s, f) => s + f.area, 0)
     : off.geomGfaM2;
   return Math.max(0, r2(offGeom - on.geomGfaM2));
+}
+
+/**
+ * Rule.offEffect (D-22): what switching rule `id` off does, from the rule-on envelope `on` to the rule-off `off`.
+ * Both numbers are signed (off − on). The envelope number for `height-plane` counts the plane-off floors only up to
+ * the plane-on top level, because above it the plane-off column is a drawing cut, not a rule (envelope.ts PlaneOff).
+ * When the allowed GFA does not move, limitedBy names the limit that binds instead (from the rule-on envelope).
+ */
+export function offEffect(id: string, on: Envelope, off: Envelope): NonNullable<Rule["offEffect"]> {
+  const allowedM2 = r2(off.maxGfaM2 - on.maxGfaM2);
+  const offGeom = id === "height-plane"
+    ? off.floors.slice(0, on.floors.length).reduce((s, f) => s + f.area, 0)
+    : off.geomGfaM2;
+  const envelopeM2 = r2(offGeom - on.geomGfaM2);
+  let limitedBy: string | null = null;
+  if (Math.abs(allowedM2) < 0.5) {
+    const others = (b: string[]) => b.filter((x) => x !== id);
+    limitedBy = others(on.binding)[0] ?? others(off.binding)[0] ?? null;
+  }
+  return { allowedM2: Object.is(allowedM2, -0) ? 0 : allowedM2, envelopeM2: Object.is(envelopeM2, -0) ? 0 : envelopeM2, limitedBy };
 }
 
 /** CONTRACT applicableRules. Unknown zone or unusable inputs → [] (never throws). */
@@ -128,6 +148,7 @@ export function applicableRules(ctx: SiteContext): Rule[] {
     base ??= envOf(ctx);
     const other = envOf(withRule(ctx, rule.id, !rule.enabled));
     rule.gfaEffectM2 = rule.enabled ? gfaEffect(rule.id, base, other) : gfaEffect(rule.id, other, base);
+    rule.offEffect = rule.enabled ? offEffect(rule.id, base, other) : offEffect(rule.id, other, base);
   }
   return rules;
 }

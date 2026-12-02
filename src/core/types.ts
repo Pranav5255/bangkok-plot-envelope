@@ -47,6 +47,12 @@ export interface Rule {
   // Envelope rules only: allowed GFA with the rule off minus allowed GFA with it on, m² (≥ 0; the floor area the
   // rule takes away). Falls back to envelope floor area when the allowed GFA does not move (DECISIONS D-16).
   gfaEffectM2?: number;
+  // Toggleable envelope rules only: what switching the rule OFF does, measured from the rule-on state (DECISIONS
+  // D-22). allowedM2 = allowed GFA (rule off) − allowed GFA (rule on), signed: > 0 the rule costs floor area,
+  // < 0 switching it off loses floor area, 0 another limit binds both ways (named in limitedBy). envelopeM2 is the
+  // same difference for the geometric envelope's floor area (geomGfaM2). limitedBy is the binding limit id of the
+  // rule-on envelope (e.g. "far") when allowedM2 is 0, else null.
+  offEffect?: { allowedM2: number; envelopeM2: number; limitedBy: string | null };
   // false only for a toggleable rule whose id is in ctx.disabledRules; the rule is still listed so it can be turned back on.
   enabled?: boolean;
 }

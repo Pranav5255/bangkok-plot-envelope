@@ -43,7 +43,7 @@ const view = (rules: Rule[], disabledRules: string[] = []) =>
 test("checkbox only for the three toggleable ids; toggle calls the handler", () => {
   const fn = vi.fn();
   const sec = new RulesSection(fn);
-  sec.render(view(["far", "osr", "highrise-setback", "height-plane", "road-setback"].map((id) => rule(id, { gfaEffectM2: 1240 }))));
+  sec.render(view(["far", "osr", "highrise-setback", "height-plane", "road-setback"].map((id) => rule(id, { offEffect: { allowedM2: 1240, envelopeM2: 1240, limitedBy: null } }))));
   const ids = (sec.el as unknown as FakeNode).testidPrefix("rule-toggle-").map((e) => e.getAttribute("data-testid"));
   expect(ids.sort()).toEqual(["rule-toggle-height-plane", "rule-toggle-highrise-setback", "rule-toggle-road-setback"]);
   expect(q(root(sec), "rule-toggle-far")).toBeNull();
@@ -54,13 +54,42 @@ test("checkbox only for the three toggleable ids; toggle calls the handler", () 
   expect(fn).toHaveBeenCalledWith("height-plane", false);
 });
 
-test("off rule shows badge and gained text; missing gfaEffectM2 shows no number", () => {
+test("off rule shows badge and gained text; missing offEffect shows no number", () => {
   const sec = new RulesSection();
-  sec.render(view([rule("height-plane", { gfaEffectM2: 1240 }), rule("road-setback")], ["height-plane"]));
+  sec.render(view([rule("height-plane", { offEffect: { allowedM2: 1240, envelopeM2: 2000, limitedBy: null } }), rule("road-setback")], ["height-plane"]));
   const hp = q(root(sec), "rule-height-plane")!;
   expect(hp.textContent).toContain("OFF, illustration only");
-  expect(hp.textContent).toContain("+1,240 m²");
+  expect(hp.textContent).toContain("+1,240 m² of allowed floor area");
+  expect(hp.textContent).toContain("+2,000 m²");
   expect(q(root(sec), "rule-toggle-height-plane")!.checked).toBe(false);
   const rs = q(root(sec), "rule-road-setback")!;
   expect(rs.textContent).not.toMatch(/m²/);
+});
+
+// AUDIT-4 critical 3: the label leads with the change in ALLOWED floor area, names the binding limit when that is
+// 0, and keeps the sign when switching a rule off loses floor area.
+test("FAR binds: the label says no effect on allowed floor area and names FAR; the envelope change is separate", () => {
+  const sec = new RulesSection();
+  sec.render(view([rule("highrise-setback", { offEffect: { allowedM2: 0, envelopeM2: 13900, limitedBy: "far" } })]));
+  expect(q(root(sec), "rule-effect-highrise-setback")!.textContent).toBe("No effect on allowed floor area here: FAR binds");
+  expect(q(root(sec), "rule-envelope-effect-highrise-setback")!.textContent).toContain("+13,900 m²");
+  expect(q(root(sec), "rule-highrise-setback")!.textContent).not.toMatch(/Costs/);
+});
+
+test("switching off loses floor area: the on label says the rule adds it, the off label shows a minus", () => {
+  const e = { allowedM2: -156, envelopeM2: -156, limitedBy: null };
+  const on = new RulesSection();
+  on.render(view([rule("road-setback", { offEffect: e })]));
+  expect(q(root(on), "rule-effect-road-setback")!.textContent).toBe("Adds 156 m² of allowed floor area (switching it off loses it)");
+  const off = new RulesSection();
+  off.render(view([rule("road-setback", { offEffect: e })], ["road-setback"]));
+  const t = q(root(off), "rule-effect-road-setback")!.textContent;
+  expect(t).toContain("−156 m²");
+  expect(t).not.toMatch(/\+0|gained/);
+});
+
+test("a rule that costs floor area says how much", () => {
+  const sec = new RulesSection();
+  sec.render(view([rule("height-plane", { offEffect: { allowedM2: 36, envelopeM2: 36, limitedBy: null } })]));
+  expect(q(root(sec), "rule-effect-height-plane")!.textContent).toBe("Costs 36 m² of allowed floor area");
 });
