@@ -6,8 +6,8 @@
 // A design is only returned if it passes every check in checks.ts (EIA is a flag, not a failure).
 
 import { checkDesign, parkingRequired } from "./checks";
-import { plotArea } from "./geometry";
-import { insetPaths, intersect, multiPaths, toMultiRing } from "./offset";
+import { plotArea, usablePlot } from "./geometry";
+import { insetPaths, intersect, multiPaths, simplifyPaths, toMultiRing } from "./offset";
 import { openSpaceRequired, zoningOpenSpace } from "./rules";
 import type { Design, DesignFloor, Envelope, MultiRing, Ring, SiteContext } from "./types";
 import { assumptionsOf, designYield } from "./yield";
@@ -25,6 +25,11 @@ const TOWER_SHARE = 0.5;
 const PERMEABLE_SHARE = 0.6;
 /** Binary-search steps on the inset distance (≈ 1 mm on a 60 m plate). */
 const SEARCH_STEPS = 16;
+/**
+ * The plate search insets a copy of the level-1 envelope simplified to this tolerance (offset.ts simplifyPaths), so a
+ * curved 200-vertex plot does not cost seconds (R32). Floors are still cut from the exact envelope floors.
+ */
+const PLATE_SIMPLIFY_M = 0.05;
 
 const ringPerimeter = (r: Ring) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0);
 const multiArea = (m: MultiRing) => m.reduce((s, r) => s + plotArea(r), 0);
@@ -51,7 +56,7 @@ function searchInset(lo: number, hi: number, ok: (t: number) => boolean): number
 export function generateDesigns(ctx: SiteContext, env: Envelope): Design[] {
   if (!env.floors.length) return []; // R29: no design without a buildable floor
   const r = zoneRules(ctx.plan, ctx.zoneCode);
-  if (!r || !Array.isArray(ctx.plot) || ctx.plot.length < 3) return [];
+  if (!r || !usablePlot(ctx.plot)) return []; // a stale envelope with a plot that is now invalid gives no design
   const plotM2 = plotArea(ctx.plot);
   // Same floor-to-floor as computeEnvelope, so floor n sits at the envelope's z and tops out at its z + f2f.
   const f2f = ctx.floorToFloorM ?? (ctx.type === "office" ? 3.6 : 3.0);
@@ -63,7 +68,8 @@ export function generateDesigns(ctx: SiteContext, env: Envelope): Design[] {
   // 1. Slab plate: inset the level-1 envelope until the open space meets both minimums. The OSR minimum is taken at
   //    the envelope's allowed GFA, which no design exceeds, so it holds for every design built on this plate.
   const osrMin = zoningOpenSpace(r, env.maxGfaM2).minOpenM2;
-  const plateAt = (t: number) => toMultiRing(insetPaths(base, t));
+  const plateBase = simplifyPaths(base, PLATE_SIMPLIFY_M);
+  const plateAt = (t: number) => toMultiRing(insetPaths(plateBase, t));
   const openOk = (t: number) => {
     const a = multiArea(plateAt(t));
     return plotM2 - a >= Math.max(openSpaceRequired(ctx.type, plotM2, a).requiredM2, osrMin);

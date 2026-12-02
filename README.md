@@ -40,6 +40,9 @@ Values are for zone พ.3 (2556 plan). Where a value depends on the site, the ex
 `highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`) to see how much floor area each one takes away (`gfaEffectM2`, in m²).
 FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16).
 
+Input limits: a plot must have at least 3 distinct corners, must not cross itself, and must be at least 20 m² (`validatePlot`); anything else gets an empty envelope marked `input` and no design.
+No design floor plate is thinner than 3 m (2 × area ÷ perimeter, `MIN_PLATE_THICKNESS_M`), so a plot whose envelope is only a sliver gets no design.
+
 Every design carries a pass/fail checklist with the same ids, each with the required value, the design's actual value and the source. A design is only shown if it passes every check; the EIA is shown as a flag.
 
 In the app, each design carries a sourced checklist and a GFA / FAR / open-space reconciliation, and a side-by-side table compares them.

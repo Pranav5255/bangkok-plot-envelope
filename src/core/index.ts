@@ -8,8 +8,8 @@ export { toLocal, toLngLat } from "./geo";
 export type { LngLat, XY } from "./geo";
 export { normalizeZoneCode, zoneCategory, zoneRules } from "./zones";
 export {
-  cleanRing, distanceToNearestM, MIN_PLOT_M2, plotArea, pointInRing, pointSegDist, segmentsIntersect, segSegDist,
-  signedArea, thaiUnits, validatePlot,
+  cleanRing, distanceToNearestM, MAX_COORD_M, MIN_PLOT_M2, plotArea, pointInRing, pointSegDist, segmentsIntersect, segSegDist,
+  signedArea, thaiUnits, usablePlot, validatePlot,
 } from "./geometry";
 export {
   condoTier, condoTierStatus, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,

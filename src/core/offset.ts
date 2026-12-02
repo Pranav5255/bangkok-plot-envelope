@@ -11,13 +11,15 @@
 
 import ClipperLib from "clipper-lib";
 import type { Path, Paths } from "clipper-lib";
-import { signedArea } from "./geometry";
+import { pointSegDist, signedArea, validatePlot } from "./geometry";
 import type { MultiRing, Ring } from "./types";
 
 type Pt = [number, number];
 
 /** Integer grid: 1 unit = 0.1 µm. */
 const SCALE = 1e7;
+/** insetPaths works on a grid this many times coarser (0.1 mm). */
+const INSET_GRID = 1000;
 /** Buffers are widened by this, so rounding to the grid (≤ 0.07 µm per step) never leaves a point closer than d_i. */
 const INFLATE_M = 3e-7;
 
@@ -77,13 +79,42 @@ export function plotPaths(plot: Ring): Paths {
   return [toPath(plot as Pt[])];
 }
 
-/** Buffers (as paths) of the edges with d_i > 0: one strip per edge, one disc per vertex with radius max(d_prev, d_next). */
-export function edgeBuffers(plot: Ring, distances: number[]): Paths {
+/**
+ * May the disc at vertex v be left out? Only on a simple plot, at a convex (or straight) vertex whose two edges are
+ * not zero-length, when every edge j within 2r of v has d_j ≥ r. Proof sketch: a plot point p with |p − v| < r has
+ * its nearest boundary point q within δ < r of p, so |q − v| < 2r. q is not a convex vertex (an inside point's nearest
+ * boundary point never is), so q is inside some edge j, and p is in strip j (δ < r ≤ d_j); or q is a reflex vertex w,
+ * whose kept disc has radius ≥ d_j ≥ r > δ. So the disc removes nothing inside the plot that the other buffers do not.
+ * On a 200-vertex plot this drops most of the 200 discs, which dominated the Clipper time (A04, R32).
+ */
+function discRedundant(plot: Ring, d: (i: number) => number, v: number, r: number, orient: number): boolean {
+  const n = plot.length;
+  const a = plot[(v - 1 + n) % n], b = plot[v], c = plot[(v + 1) % n];
+  const ux = b[0] - a[0], uy = b[1] - a[1], wx = c[0] - b[0], wy = c[1] - b[1];
+  const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
+  if (lu === 0 || lw === 0) return false;
+  const turn = (orient * (ux * wy - uy * wx)) / (lu * lw); // sin of the turn: > 0 convex, < 0 reflex
+  if (turn < -1e-12 || (Math.abs(turn) <= 1e-12 && ux * wx + uy * wy < 0)) return false;
+  const reach = 2 * r * 1.01;
+  for (let j = 0; j < n; j++) {
+    if (d(j) >= r) continue;
+    if (pointSegDist(b, plot[j], plot[(j + 1) % n]) <= reach) return false;
+  }
+  return true;
+}
+
+/**
+ * Buffers (as paths) of the edges with d_i > 0: one strip per edge, one disc per vertex with radius max(d_prev, d_next).
+ * `simple`: the caller has checked that the plot is a simple polygon (validatePlot), so discs that remove nothing
+ * (discRedundant) are left out. The result is the same set of plot points, faster.
+ */
+export function edgeBuffers(plot: Ring, distances: number[], simple = false): Paths {
   const n = plot.length;
   const d = (i: number) => {
     const v = distances[((i % n) + n) % n];
     return Number.isFinite(v) && v > 0 ? v + INFLATE_M : 0;
   };
+  const orient = Math.sign(signedArea(plot));
   const out: Paths = [];
   for (let i = 0; i < n; i++) {
     const s = strip(plot[i], plot[(i + 1) % n], d(i));
@@ -93,6 +124,7 @@ export function edgeBuffers(plot: Ring, distances: number[]): Paths {
     const prev = v - 1, next = v; // edges (v-1) and v meet at vertex v
     const r = Math.max(d(prev), d(next));
     if (r <= 0) continue;
+    if (simple && orient !== 0 && discRedundant(plot, d, v, r, orient)) continue;
     const tang: number[] = [];
     for (const [a, b] of [[plot[(v - 1 + n) % n], plot[v]], [plot[v], plot[(v + 1) % n]]] as [Pt, Pt][]) {
       const t = normalAngle(a, b);
@@ -133,7 +165,7 @@ export function subtract(subject: Paths, clips: Paths): Paths {
  */
 export function setbackFootprint(plot: Ring, distances: number[]): MultiRing {
   if (plot.length < 3) return [];
-  return toMultiRing(subtract(plotPaths(plot), edgeBuffers(plot, distances)));
+  return toMultiRing(subtract(plotPaths(plot), edgeBuffers(plot, distances, validatePlot(plot).ok)));
 }
 
 // --- Helpers for the design generator (designs.ts) and checks (checks.ts). ---
@@ -149,11 +181,51 @@ export function multiPaths(m: MultiRing): Paths {
  */
 export function insetPaths(paths: Paths, d: number): Paths {
   if (!(d > 0)) return paths.map((p) => p.slice());
-  const co = new ClipperLib.ClipperOffset(4, 0.25 * SCALE * 1e-3);
-  co.AddPaths(paths, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
+  // Offset on a 0.1 mm grid: coordinates then stay inside Clipper's fast 53-bit range for plots up to ±4.7 km, where
+  // the 0.1 µm grid forces 128-bit arithmetic, about 10× slower (A04, R32). A plate is only a cutting tool: every
+  // design floor is plate ∩ envelope floor on the fine grid, so the coarser plate never moves a floor outside the law.
+  const k = INSET_GRID;
+  const coarse = paths.map((p) => p.map((q) => ({ X: Math.round(q.X / k), Y: Math.round(q.Y / k) })));
+  const co = new ClipperLib.ClipperOffset(4, 0.25 * (SCALE / k) * 1e-3);
+  co.AddPaths(coarse, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
   const out: Paths = [];
-  co.Execute(out, -d * SCALE);
-  return out;
+  co.Execute(out, (-d * SCALE) / k);
+  return out.map((p) => p.map((q) => ({ X: q.X * k, Y: q.Y * k })));
+}
+
+/**
+ * Ramer–Douglas–Peucker on each closed path: drops vertices within `tolM` metres of the simplified outline. For the
+ * design plate search only (designs.ts), where a ring with hundreds of short edges (a curved plot) makes every inset
+ * self-intersect O(n²) times; floors are cut from the exact envelope afterwards.
+ */
+export function simplifyPaths(paths: Paths, tolM: number): Paths {
+  const tol = tolM * SCALE;
+  return paths.map((p) => {
+    const n = p.length;
+    if (n <= 4) return p.slice();
+    // Split the ring at vertex 0 and the vertex farthest from it, then simplify both chains.
+    let far = 1, best = -1;
+    for (let i = 1; i < n; i++) {
+      const dd = (p[i].X - p[0].X) ** 2 + (p[i].Y - p[0].Y) ** 2;
+      if (dd > best) { best = dd; far = i; }
+    }
+    const keep = new Uint8Array(n);
+    keep[0] = keep[far] = 1;
+    const stack: [number, number][] = [[0, far], [far, n]];
+    while (stack.length) {
+      const [a, b] = stack.pop()!;
+      const A = p[a], B = p[b % n];
+      const dx = B.X - A.X, dy = B.Y - A.Y, len = Math.hypot(dx, dy);
+      let idx = -1, dmax = tol;
+      for (let i = a + 1; i < b; i++) {
+        const d = len === 0 ? Math.hypot(p[i].X - A.X, p[i].Y - A.Y) : Math.abs(dx * (p[i].Y - A.Y) - dy * (p[i].X - A.X)) / len;
+        if (d > dmax) { dmax = d; idx = i; }
+      }
+      if (idx >= 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+    }
+    const out = p.filter((_, i) => keep[i]);
+    return out.length >= 3 ? out : p.slice();
+  });
 }
 
 /** Intersection of two path sets (non-zero fill). */
