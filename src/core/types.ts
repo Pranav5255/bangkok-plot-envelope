@@ -18,7 +18,7 @@ export interface SiteContext {
   // Rule ids the user switched off. Only ids in TOGGLEABLE_RULES (envelope.ts) have an effect; any other id,
   // including the mandatory zone limits "far" and "osr", is ignored.
   disabledRules?: string[];
-  // Corner plots (DECISIONS D-24): other plot edges that also face a public road, each with its own right-of-way.
+  // Corner plots (DECISIONS D-A07): other plot edges that also face a public road, each with its own right-of-way.
   // Each gets its own MR55 ข้อ 41 road setback and its own ข้อ 44 height plane (the envelope keeps the lowest plane
   // at every point). Entries with a non-integer or out-of-range edge, the main roadEdge, a repeated edge, or a rowM
   // that is not a finite number ≥ 0 are ignored; of the rest only the first 3 are used. Omitted or [] = one road,
@@ -53,6 +53,12 @@ export interface Rule {
   // Envelope rules only: allowed GFA with the rule off minus allowed GFA with it on, m² (≥ 0; the floor area the
   // rule takes away). Falls back to envelope floor area when the allowed GFA does not move (DECISIONS D-16).
   gfaEffectM2?: number;
+  // Toggleable envelope rules only: what switching the rule OFF does, measured from the rule-on state (DECISIONS
+  // D-25). allowedM2 = allowed GFA (rule off) − allowed GFA (rule on), signed: > 0 the rule costs floor area,
+  // < 0 switching it off loses floor area, 0 another limit binds both ways (named in limitedBy). envelopeM2 is the
+  // same difference for the geometric envelope's floor area (geomGfaM2). limitedBy is the binding limit id of the
+  // rule-on envelope (e.g. "far") when allowedM2 is 0, else null.
+  offEffect?: { allowedM2: number; envelopeM2: number; limitedBy: string | null };
   // false only for a toggleable rule whose id is in ctx.disabledRules; the rule is still listed so it can be turned back on.
   enabled?: boolean;
 }

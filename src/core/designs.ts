@@ -6,7 +6,7 @@
 //         plate cannot climb past the slab's floor area: it is the same strategy, named "Compact block", and gives
 //         less floor area on more open ground.
 // Each floor n is (plate ∩ envelope floor n), so every floor inherits the envelope's setbacks and height plane.
-// A design is only returned if it passes every check in checks.ts (EIA is a flag, not a failure).
+// A design is only returned if no check in checks.ts fails; FLAG rows (EIA, a clause not modelled, a switched-off rule) do not stop it.
 
 import { checkDesign, parkingRequired } from "./checks";
 import { switchedOff } from "./envelope";

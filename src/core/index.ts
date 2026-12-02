@@ -20,7 +20,8 @@ export { setbackFootprint } from "./offset";
 export { computeEnvelope, TOGGLEABLE_RULES } from "./envelope";
 export type { ToggleableRule } from "./envelope";
 
-export { applicableRules } from "./rulelist";
+export { applicableRules, listRules, ruleOffEffects } from "./rulelist";
+export type { RuleOffEffects } from "./rulelist";
 export { generateDesigns, MIN_PLATE_THICKNESS_M } from "./designs";
 export { checkDesign, parkingRequired } from "./checks";
 export { assumptionsOf, DEFAULT_ASSUMPTIONS, designYield } from "./yield";

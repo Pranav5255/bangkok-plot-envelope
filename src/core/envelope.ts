@@ -46,7 +46,7 @@ export function switchedOff(ctx: SiteContext): Set<ToggleableRule> {
 
 const area = (m: MultiRing) => m.reduce((s, r) => s + plotArea(r), 0);
 
-/** Corner plots: at most this many SiteContext.extraRoads are used (DECISIONS D-24). */
+/** Corner plots: at most this many SiteContext.extraRoads are used (DECISIONS D-A07). */
 export const MAX_EXTRA_ROADS = 3;
 
 /** One plot edge that faces a public road, with that road's right-of-way. */
@@ -113,7 +113,7 @@ function slice(ctx: SiteContext, roads: RoadEdge[], s: Scheme, f2f: number, plan
     if (!s.fits(top)) { heightCut = true; break; }
     if (planeOff && top > planeOff.topM && sum >= planeOff.capM2) break;
     // MR55 ข้อ 44 at the floor's top, for each road k: top ≤ 2 (W_k + d_k)  ⇔  d_k ≥ top/2 − W_k. Meeting every
-    // road's plane is the same as keeping the lowest plane at each point (corner plots, DECISIONS D-24).
+    // road's plane is the same as keeping the lowest plane at each point (corner plots, DECISIONS D-A07).
     let ds: number[] | null = null;
     roads.forEach((r, k) => {
       const dRoad = planeOff ? s.roads[k] : Math.max(s.roads[k], top / 2 - r.rowM);
@@ -149,7 +149,7 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * Unknown zone: returns an empty envelope with binding ["zone"] instead of throwing, so the UI can show a message.
  * ctx.disabledRules switches off the rules in TOGGLEABLE_RULES (see there); with none of them off the result is
  * the same as with no disabledRules at all.
- * Corner plots (ctx.extraRoads, DECISIONS D-24): every road edge (roadEdges) takes its own ข้อ 41 setback and its own
+ * Corner plots (ctx.extraRoads, DECISIONS D-A07): every road edge (roadEdges) takes its own ข้อ 41 setback and its own
  * ข้อ 44 plane from its own ROW, exactly as the main road; a switched-off road-setback or height-plane covers them
  * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope.
  */

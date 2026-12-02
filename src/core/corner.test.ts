@@ -1,6 +1,6 @@
 // Corner plots (MR55 ข้อ 41 and ข้อ 44 apply to every edge that faces a public road): SiteContext.extraRoads gives a
 // second (third, fourth) road edge its own road setback and its own height plane. Builder-owned, untagged helper
-// tests (DECISIONS D-24). The expected numbers are worked by hand from the rules, not read back from the code.
+// tests (DECISIONS D-A07). The expected numbers are worked by hand from the rules, not read back from the code.
 //
 // Plot: 40 × 60 m rectangle, edge 0 = (0,0)→(40,0) on the main road, edge 1 = (40,0)→(40,60) on the side street.
 // On a rectangle a segment buffer is an exact strip inside the plot, so every envelope floor is a rectangle:
@@ -242,21 +242,22 @@ describe("corner plot rules and checks use the same per-edge numbers", () => {
 
 /**
  * (f) Regression: with no extraRoads the core is byte-identical to the code before corner plots. The fingerprints
- * were recorded by running this file against main at 1747375 (before any corner-plot change).
+ * were recorded against main at 1747375 (before any corner-plot change) and re-recorded against main at 2c407f6
+ * (A07 merge: X01 added Rule.offEffect to applicableRules) with the same fingerprint code, still without corner plots.
  */
 const BASELINE: [string, Partial<c.SiteContext>, string][] = [
-  ["rect ROW 8 condo", { roadRowM: 8 }, "15888:5367f409"],
-  ["rect ROW 12 condo", { roadRowM: 12 }, "26273:de7a0105"],
-  ["rect ROW 20 condo", { roadRowM: 20 }, "26629:08b35bdc"],
-  ["rect ROW 30 condo", { roadRowM: 30 }, "27516:4c5b6a10"],
-  ["rect ROW 4 condo", { roadRowM: 4 }, "15949:59752f74"],
-  ["rect ROW 12 office", { roadRowM: 12, type: "office" }, "25971:94fbdc64"],
-  ["rect ROW 20 lowrise", { roadRowM: 20, type: "lowrise" }, "16017:67779397"],
-  ["rect ROW 20 condo, edge 1", { roadRowM: 20, roadEdge: 1 }, "24657:a0cfc67b"],
-  ["rect ROW 20 height-plane off", { roadRowM: 20, disabledRules: ["height-plane"] }, "27232:1362dfc1"],
-  ["rect ROW 12 road+highrise setback off", { roadRowM: 12, disabledRules: ["road-setback", "highrise-setback"] }, "24904:07dd2af2"],
-  ["L ROW 12 condo", { plot: L, roadRowM: 12, stationDistanceM: 200 }, "40119:1d0db074"],
-  ["L2 ROW 4 office, edge 3", { plot: L2, roadRowM: 4, roadEdge: 3, type: "office" }, "23643:1baae673"],
+  ["rect ROW 8 condo", { roadRowM: 8 }, "16105:394a8a57"],
+  ["rect ROW 12 condo", { roadRowM: 12 }, "26466:f2b1fe32"],
+  ["rect ROW 20 condo", { roadRowM: 20 }, "26820:ad56cd52"],
+  ["rect ROW 30 condo", { roadRowM: 30 }, "27707:392bfb1e"],
+  ["rect ROW 4 condo", { roadRowM: 4 }, "16166:8a8e9aaa"],
+  ["rect ROW 12 office", { roadRowM: 12, type: "office" }, "26166:00e34b73"],
+  ["rect ROW 20 lowrise", { roadRowM: 20, type: "lowrise" }, "16298:eea5e512"],
+  ["rect ROW 20 condo, edge 1", { roadRowM: 20, roadEdge: 1 }, "24848:dcd09f4e"],
+  ["rect ROW 20 height-plane off", { roadRowM: 20, disabledRules: ["height-plane"] }, "27423:c6c25ec5"],
+  ["rect ROW 12 road+highrise setback off", { roadRowM: 12, disabledRules: ["road-setback", "highrise-setback"] }, "25100:f8c14f33"],
+  ["L ROW 12 condo", { plot: L, roadRowM: 12, stationDistanceM: 200 }, "40333:2f3a065f"],
+  ["L2 ROW 4 office, edge 3", { plot: L2, roadRowM: 4, roadEdge: 3, type: "office" }, "23853:ea70453c"],
 ];
 
 describe("(f) no extraRoads: byte-identical to before corner plots", () => {
@@ -268,4 +269,35 @@ describe("(f) no extraRoads: byte-identical to before corner plots", () => {
       expect(fingerprint(site({ ...o, extraRoads: undefined }))).toBe(want);
     });
   }
+});
+
+describe("corner plot rule off-effects (D-25 offEffect, D-26 ruleOffEffects) cover every road edge", () => {
+  const ctx = site({ extraRoads: [{ edge: 1, rowM: 8 }] });
+  test("one effect per base rule, none for the per-edge ids", () => {
+    const fx = c.ruleOffEffects(ctx);
+    expect(Object.keys(fx).some((k) => /-edge-\d+$/.test(k))).toBe(false);
+    expect(fx["height-plane"]).toBeDefined();
+    expect(fx["road-setback"]).toBeDefined();
+  });
+  test("switching a base rule off measures it off on the side street too", () => {
+    const on = c.computeEnvelope(ctx);
+    const planeOff = c.computeEnvelope(site({ extraRoads: [{ edge: 1, rowM: 8 }], disabledRules: ["height-plane"] }));
+    const noCornerOff = c.computeEnvelope(site({ disabledRules: ["height-plane"] }));
+    // With the plane off on every road edge, the side street's plane is gone as well: same floor area as no corner.
+    expect(planeOff.maxGfaM2).toBe(noCornerOff.maxGfaM2);
+    const fx = c.ruleOffEffects(ctx);
+    expect(fx["height-plane"].offEffect.allowedM2).toBeCloseTo(planeOff.maxGfaM2 - on.maxGfaM2, 1);
+    // Both off-states are the same envelope and the corner's on-state is lower (81 m vs 147 m), so the corner's plane
+    // costs at least as much allowed floor area as the main road's plane alone. (envelopeM2 is not compared: for the
+    // height plane it counts only up to the plane-on top level, D-16.)
+    const plain = c.ruleOffEffects(site());
+    expect(on.maxHeightM).toBeLessThan(c.computeEnvelope(site()).maxHeightM);
+    expect(fx["height-plane"].offEffect.allowedM2).toBeGreaterThanOrEqual(plain["height-plane"].offEffect.allowedM2);
+  });
+  test("with the base rule off, per-edge rules are off and the effect is still measured from the rule-on state", () => {
+    const offCtx = site({ extraRoads: [{ edge: 1, rowM: 8 }], disabledRules: ["road-setback"] });
+    const rules = c.listRules(offCtx);
+    expect(rules.find((r) => r.id === "road-setback-edge-1")?.enabled).toBe(false);
+    expect(c.ruleOffEffects(offCtx)["road-setback"]).toEqual(c.ruleOffEffects(ctx)["road-setback"]);
+  });
 });
