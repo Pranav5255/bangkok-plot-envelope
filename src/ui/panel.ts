@@ -71,7 +71,7 @@ export function roadLabel(p: RoadProps): string {
 }
 
 /** Short English labels for Envelope.binding ids (CONTRACT "Fixed ids"). */
-const BINDING: Record<string, string> = {
+export const BINDING: Record<string, string> = {
   far: "FAR (zone)", osr: "open space ratio (zone)", permeable: "permeable area", "open-space-bc": "open space (Building Control Act)",
   "road-setback": "road setback", "side-setback": "side setbacks", "highrise-setback": "high-rise 6 m setbacks",
   "highrise-gate": "high-rise gate (road width / frontage)", "height-plane": "height plane (2 × road width)",

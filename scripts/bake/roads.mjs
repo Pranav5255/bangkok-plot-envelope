@@ -1,7 +1,7 @@
 // Roads from OSM (Overpass), joined to the BMA road registry (ROAD/ROAD_BMA layers 0,1,2) by name
 // and proximity for right-of-way. Fallbacks per DECISIONS.md D-3: OSM lanes x 3.5 m, else class default.
 // Also writes platforms.geojson (BTS/MRT platforms and station points) from the same Overpass call.
-import { BOXES, fetchJson, writeGeoJSON, today, thaiToArabic, roundCoords } from "./common.mjs";
+import { BOXES as BASE_BOXES, PHAYATHAI_BOX, fetchJson, writeGeoJSON, readGeoJSON, today, thaiToArabic, roundCoords } from "./common.mjs";
 import { overpass } from "./overpass.mjs";
 
 const ROAD_BMA = "https://cpudgiapp.bangkok.go.th/arcgis/rest/services/ROAD/ROAD_BMA/MapServer";
@@ -53,7 +53,7 @@ export function nameKeys(raw) {
     .filter((k) => k.length >= 2))];
 }
 
-async function fetchRegistry() {
+async function fetchRegistry(BOXES) {
   const rows = [];
   for (const layer of [0, 1, 2]) {
     for (const b of BOXES) {
@@ -160,7 +160,12 @@ function wayGeom(el) {
   return (el.geometry || []).map((p) => [p.lon, p.lat]);
 }
 
+// Default: the On Nut and Phrom Phong boxes, full rewrite. With `phayathai` as an extra CLI arg
+// (`npm run bake -- roads` with BAKE_BOX=phayathai) only the Phaya Thai box is fetched and merged into the
+// existing files, so the On Nut / Phrom Phong features stay byte-identical (OSM data drifts between runs).
 export async function bakeRoadsAndPlatforms() {
+  const addOnly = process.env.BAKE_BOX === "phayathai";
+  const BOXES = addOnly ? [PHAYATHAI_BOX] : BASE_BOXES;
   const bb = (b) => `${b.south},${b.west},${b.north},${b.east}`;
   const q = `[out:json][timeout:180];
 (
@@ -176,7 +181,7 @@ out tags;`;
   const { url, osmBase, elements } = await overpass(q);
   console.log(`overpass: ${elements.length} elements from ${url} in ${((Date.now() - t0) / 1000).toFixed(0)} s (osm base ${osmBase})`);
 
-  const registry = await fetchRegistry();
+  const registry = await fetchRegistry(BOXES);
   const osmWays = elements.filter((e) => e.type === "way" && e.tags?.highway);
   const { intervals, report: splitReport } = await resolveSharedGeometry(registry, osmWays);
   for (const r of splitReport) console.log("  shared-geometry split:", JSON.stringify(r));
@@ -250,7 +255,16 @@ out tags;`;
     if (r.name && r.row == null) conflicts.push({ kind: "row_missing", key: r.keys[0], entries: [{ id: r.id, layer: r.layer, name: r.name, surface: r.surface, district: r.district }] });
   }
 
-  await writeGeoJSON("roads.geojson", roads, {
+  let roadsOut = roads, oldRoads = null;
+  if (addOnly) {
+    oldRoads = await readGeoJSON("roads.geojson");
+    const have = new Set(oldRoads.features.map((f) => f.properties.osm_id));
+    roadsOut = [...oldRoads.features, ...roads.filter((f) => !have.has(f.properties.osm_id))];
+    console.log(`merge: ${oldRoads.features.length} existing + ${roadsOut.length - oldRoads.features.length} new road ways`);
+  }
+  await writeGeoJSON("roads.geojson", roadsOut, addOnly ? { ...oldRoads.meta, boxes: [...oldRoads.meta.boxes, PHAYATHAI_BOX],
+    registry_conflicts: [...oldRoads.meta.registry_conflicts, ...conflicts], shared_geometry_splits: [...oldRoads.meta.shared_geometry_splits, ...splitReport],
+    source: oldRoads.meta.source + `; Phaya Thai box added ${today()} from ${url} (osm base ${osmBase})` } : {
     source: `OpenStreetMap via Overpass (${url}, osm base ${osmBase}); right-of-way from BMA road registry ${ROAD_BMA} layers 0-2 (${Object.values(LAYER_NAMES).join("; ")}), joined by name within ${MATCH_M} m; else lanes x ${LANE_M} m; else class default`,
     fetched: today(),
     licence: "Road geometry and tags: ODbL 1.0, © OpenStreetMap contributors. ROW values: BMA open GIS service, public government data (no explicit licence; attribution กรุงเทพมหานคร).",
@@ -311,7 +325,14 @@ out tags;`;
       },
     });
   }
-  await writeGeoJSON("platforms.geojson", platforms, {
+  let platOut = platforms, oldPlat = null;
+  if (addOnly) {
+    oldPlat = await readGeoJSON("platforms.geojson");
+    const have = new Set(oldPlat.features.map((f) => f.properties.osm_id));
+    platOut = [...oldPlat.features, ...platforms.filter((f) => !have.has(f.properties.osm_id))];
+  }
+  await writeGeoJSON("platforms.geojson", platOut, addOnly ? { ...oldPlat.meta, boxes: [...oldPlat.meta.boxes, PHAYATHAI_BOX],
+    route_relations: [...new Set([...(oldPlat.meta.route_relations || []), ...routes.map((r) => r.tags.name).filter(Boolean)])] } : {
     source: `OpenStreetMap via Overpass (${url}, osm base ${osmBase}): railway=platform / public_transport=platform features and railway=station nodes in the bake boxes. Platform names come from the nearest station node.`,
     fetched: today(),
     licence: "ODbL 1.0, © OpenStreetMap contributors",

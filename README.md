@@ -42,6 +42,8 @@ FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16
 
 Every design carries a pass/fail checklist with the same ids, each with the required value, the design's actual value and the source. A design is only shown if it passes every check; the EIA is shown as a flag.
 
+In the app, each design carries a sourced checklist and a GFA / FAR / open-space reconciliation, and a side-by-side table compares them.
+
 Not modelled:
 - summed parking for buildings that mix uses;
 - the EIA's "usable area" (GFA is used, which is larger, so the flag errs early);

@@ -1,7 +1,7 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  applicableRules, cleanRing, computeEnvelope, distanceToNearestM, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
-  type BuildingType, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
+  applicableRules, checkDesign, cleanRing, computeEnvelope, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  type BuildingType, type Check, type Design, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
 import {
@@ -11,7 +11,8 @@ import {
 import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
 import { createMap, SiteLayers } from "./map";
-import { Panel, roadLabel, type BuildingsView, type RoadView } from "./panel";
+import { DesignsPanel } from "./designs";
+import { BINDING, Panel, roadLabel, type BuildingsView, type RoadView } from "./panel";
 import { PRESETS } from "./presets";
 import { centroid, lookupSite, type SiteResult } from "./site";
 import { decode, encode } from "./urlstate";
@@ -52,6 +53,10 @@ interface State {
   rulesNote: string | null;
   envelope: Envelope | null;
   envelopeNote: string | null;
+  designs: Design[];
+  checks: Record<string, Check[]>;
+  designsNote: string | null;
+  origin: LngLat | null;
   tilt: "jump" | "ease" | null; // tilt once after the first envelope of a newly set plot
   // Surrounding buildings and URL state (B03)
   buildings: BuildingSet | null;
@@ -101,6 +106,7 @@ export function boot() {
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, envelope: null, envelopeNote: null,
+    designs: [], checks: {}, designsNote: null, origin: null,
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
   let urlReady = false; // the URL is only written after the boot restore, so an early recompute cannot wipe it
@@ -129,7 +135,18 @@ export function boot() {
     };
   }
 
-  const render = () => panel.render({
+  const designsPanel = new DesignsPanel((d) => drawDesign(d));
+  const designsView = () => {
+    let emptyReason: string | null = null;
+    if (s.envelope && !s.designsNote && s.designs.length === 0) {
+      const lab = (b: string) => BINDING[b] ?? b;
+      emptyReason = s.envelope.floors.length === 0
+        ? `Nothing can be built on this plot. Removed by: ${s.envelope.binding.map(lab).join(", ") || "the setbacks"}.`
+        : `The allowed envelope is too small for a design that passes every check. Binding: ${s.envelope.binding.map(lab).join(", ") || "the envelope"}.`;
+    }
+    return { designs: s.designs, checks: s.checks, plot: s.ctx?.plot ?? null, note: s.designsNote, emptyReason };
+  };
+  const render = () => { panel.render({
     hasPlot: !!s.plot,
     localPlot: s.ctx?.plot ?? null,
     invalidReason: s.invalidReason,
@@ -147,7 +164,20 @@ export function boot() {
     gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
     buildings: buildingsView(),
-  });
+  }); designsPanel.render(designsView()); };
+
+  /** Draws the selected design (solid) beside the translucent envelope; null clears it. */
+  function drawDesign(d: Design | null) {
+    if (!layers) return;
+    const origin = s.origin;
+    const floors: { base: number; top: number; ring: LngLat[] }[] = [];
+    if (d && origin) {
+      for (const fl of d.floors) {
+        for (const r of fl.polygon) if (r.length >= 3) floors.push({ base: fl.z, top: fl.z + fl.h, ring: r.map((p) => toLngLat(origin, p)) });
+      }
+    }
+    layers.setDesign(floors);
+  }
 
   function buildingsView(): BuildingsView {
     const b = s.buildings;
@@ -247,6 +277,22 @@ export function boot() {
     layers.setEnvelope(floors);
   }
 
+  /** Designs and their checklists for a valid envelope. Failures are shown, never swallowed. */
+  function computeDesigns(ctx: SiteContext, env: Envelope) {
+    try {
+      const designs = generateDesigns(ctx, env);
+      const checks: Record<string, Check[]> = {};
+      for (const d of designs) checks[d.id] = checkDesign(ctx, d);
+      s.designs = designs;
+      s.checks = checks;
+    } catch (err) {
+      s.designs = [];
+      s.checks = {};
+      const msg = err instanceof Error ? err.message : String(err);
+      s.designsNote = /not implemented/.test(msg) ? "Designs: not available yet" : `Designs could not be computed: ${msg}`;
+    }
+  }
+
   function recompute() {
     const t0 = performance.now();
     s.site = null;
@@ -262,6 +308,9 @@ export function boot() {
     s.rules = [];
     s.rulesNote = null;
     s.envelopeNote = null;
+    s.designs = [];
+    s.checks = {};
+    s.designsNote = null;
     let origin: LngLat | null = null;
     if (s.plot && s.plot.length > 0) {
       let local: Ring;
@@ -296,6 +345,7 @@ export function boot() {
           }
           try {
             s.envelope = computeEnvelope(ctx as SiteContext);
+            computeDesigns(ctx as SiteContext, s.envelope);
           } catch (err) {
             s.envelope = null;
             const msg = err instanceof Error ? err.message : String(err);
@@ -306,6 +356,7 @@ export function boot() {
         }
       }
     }
+    s.origin = origin;
     drawSite(origin);
     s.lastUpdateMs = performance.now() - t0;
     render();
@@ -357,6 +408,7 @@ export function boot() {
       if (!zonesLoaded(p)) void loadPlan(p).then(recompute);
     },
   }, PRESETS);
+  panelEl.querySelector(".legend")!.before(designsPanel.el);
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
@@ -451,8 +503,8 @@ export function boot() {
       ctx: s.ctx,
       rules: s.rules,
       envelope: s.envelope,
-      designs: [],
-      checks: {},
+      designs: s.designs,
+      checks: s.checks,
       lastUpdateMs: s.lastUpdateMs,
     }),
     setPlot: (ring: LngLat[]) => loadPlot(ring),
