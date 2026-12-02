@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import * as c from "./index";
 // Timing thresholds are asserted only in a quiet dedicated run (PERF=1, `npm run test:perf`): under the parallel
 // build lanes the CPU is contended and wall-clock thresholds become flaky. Correctness is asserted everywhere.
-const PERF = process.env.PERF === "1";
+const PERF = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.PERF === "1";
 
 type Pt = [number, number];
 
