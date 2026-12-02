@@ -1,0 +1,120 @@
+// Per-edge setback footprint: the set of plot points at distance >= d_i from every edge SEGMENT i
+// (a segment buffer, brief/research/building_control.md "segment-buffer reading"). Unlike a mitred polygon
+// offset this stays correct on concave plots: near a reflex corner the required clearance is a circle.
+//
+// Method: plot minus the union of one buffer per edge. A buffer is the rectangle of half-width d_i around the
+// segment plus a disc at each end. Discs are polygons that CIRCUMSCRIBE the true circle (every edge is tangent to
+// it), so the approximation only ever removes a little extra area and never leaves a point closer than d_i.
+// Each disc is also tangent to the strip sides of the edges that meet at its vertex, so on straight runs and
+// at convex corners it removes nothing the strips do not already remove (the oracle areas stay exact).
+
+import polygonClipping from "polygon-clipping";
+import type { Geom, MultiPolygon, Polygon } from "polygon-clipping";
+import { signedArea } from "./geometry";
+import type { MultiRing, Ring } from "./types";
+
+type Pt = [number, number];
+
+/** Uniform tangent directions per disc (gap 2π/48 → the polygon sits at most 0.21% outside the circle). */
+const DISC_SIDES = 48;
+/** Results smaller than this are numerical slivers and are dropped. */
+export const SLIVER_M2 = 1e-6;
+
+/** Circumscribed polygon of the circle (c, r), tangent at every direction in `angles` plus DISC_SIDES uniform ones. */
+function discPolygon(c: Pt, r: number, angles: number[]): Pt[] {
+  const all = angles.map(normAngle);
+  for (let k = 0; k < DISC_SIDES; k++) all.push((2 * Math.PI * k) / DISC_SIDES);
+  all.sort((a, b) => a - b);
+  const t: number[] = [];
+  for (const a of all) if (t.length === 0 || a - t[t.length - 1] > 1e-9) t.push(a);
+  if (t.length > 1 && t[0] + 2 * Math.PI - t[t.length - 1] <= 1e-9) t.pop();
+  const out: Pt[] = [];
+  for (let k = 0; k < t.length; k++) {
+    const a = t[k];
+    const b = k + 1 < t.length ? t[k + 1] : t[0] + 2 * Math.PI;
+    const mid = (a + b) / 2;
+    const rr = r / Math.cos((b - a) / 2); // vertex where tangents at a and b meet
+    out.push([c[0] + rr * Math.cos(mid), c[1] + rr * Math.sin(mid)]);
+  }
+  return out;
+}
+
+function normAngle(a: number): number {
+  const m = a % (2 * Math.PI);
+  return m < 0 ? m + 2 * Math.PI : m;
+}
+
+/** Rectangle of half-width d around segment ab (null for a zero-length segment). */
+function strip(a: Pt, b: Pt, d: number): Pt[] | null {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return null;
+  const nx = (-dy / len) * d, ny = (dx / len) * d;
+  return [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]];
+}
+
+/** Direction angle of the normal of segment ab (undefined for a zero-length segment). */
+function normalAngle(a: Pt, b: Pt): number | undefined {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  if (dx === 0 && dy === 0) return undefined;
+  return Math.atan2(dx, -dy);
+}
+
+const closed = (r: Pt[]): Polygon => [[...r, r[0]]];
+
+/** Buffers (as polygons) of the edges with d_i > 0: one strip per edge, one disc per vertex with radius max(d_prev, d_next). */
+export function edgeBuffers(plot: Ring, distances: number[]): Polygon[] {
+  const n = plot.length;
+  const d = (i: number) => {
+    const v = distances[((i % n) + n) % n];
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const out: Polygon[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = strip(plot[i], plot[(i + 1) % n], d(i));
+    if (s && d(i) > 0) out.push(closed(s));
+  }
+  for (let v = 0; v < n; v++) {
+    const prev = v - 1, next = v; // edges (v-1) and v meet at vertex v
+    const r = Math.max(d(prev), d(next));
+    if (r <= 0) continue;
+    const tang: number[] = [];
+    for (const [a, b] of [[plot[(v - 1 + n) % n], plot[v]], [plot[v], plot[(v + 1) % n]]] as [Pt, Pt][]) {
+      const t = normalAngle(a, b);
+      if (t !== undefined) tang.push(t, t + Math.PI, t + Math.PI / 2, t - Math.PI / 2);
+    }
+    out.push(closed(discPolygon(plot[v], r, tang)));
+  }
+  return out;
+}
+
+/** polygon-clipping MultiPolygon → MultiRing: outer rings only, CCW, closing point dropped, slivers dropped. */
+export function toMultiRing(mp: MultiPolygon): MultiRing {
+  const out: MultiRing = [];
+  for (const poly of mp) {
+    const outer = poly[0];
+    if (!outer) continue;
+    // Holes cannot occur (every removed region touches the plot boundary); any numerical one is negligible.
+    const ring: Ring = outer.slice(0, -1).map((p) => [p[0], p[1]] as Pt);
+    const a = signedArea(ring);
+    if (Math.abs(a) < SLIVER_M2) continue;
+    out.push(a < 0 ? ring.reverse() : ring);
+  }
+  return out;
+}
+
+/** Plot (or any polygon set) minus the given clip polygons. */
+export function subtract(subject: Geom, clips: Polygon[]): MultiPolygon {
+  if (clips.length === 0) return polygonClipping.union(subject);
+  return polygonClipping.difference(subject, ...clips);
+}
+
+/**
+ * CONTRACT: points of `plot` at distance >= distances[i] from every edge segment i (edge i = plot[i] → plot[i+1]).
+ * Either orientation; buffers are symmetric, so edge i stays paired with distances[i] without reorienting.
+ * Edges with d_i <= 0 (or missing) are not buffered. Returns [] when nothing is left.
+ */
+export function setbackFootprint(plot: Ring, distances: number[]): MultiRing {
+  if (plot.length < 3) return [];
+  return toMultiRing(subtract([closed(plot as Pt[])[0]], edgeBuffers(plot, distances)));
+}

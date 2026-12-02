@@ -1,6 +1,6 @@
 // Public core API (CONTRACT.md "Core API"). Pure TypeScript, no DOM.
 
-import type { Check, Design, Envelope, MultiRing, Ring, Rule, SiteContext } from "./types";
+import type { Check, Design, Envelope, Rule, SiteContext } from "./types";
 
 export type {
   BuildingType, Check, Design, DesignFloor, Envelope, EnvelopeFloor, MultiRing, Plan, Ring, Rule, RuleId, RuleSource,
@@ -18,16 +18,13 @@ export {
   STATION_RADIUS_M, zoningOpenSpace,
 } from "./rules";
 export type { BuildingSize } from "./rules";
+export { setbackFootprint } from "./offset";
 
 // --- Not built yet: the envelope slicer (T02) and the design generator (T03). ---
 
 const notImplemented = (): never => {
   throw new Error("not implemented (T02/T03)");
 };
-
-export function setbackFootprint(_plot: Ring, _distances: number[]): MultiRing {
-  return notImplemented();
-}
 
 export function applicableRules(_ctx: SiteContext): Rule[] {
   return notImplemented();
