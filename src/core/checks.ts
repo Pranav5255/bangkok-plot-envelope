@@ -8,6 +8,7 @@ import {
   condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
+import { switchedOff } from "./envelope";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { BuildingType, Check, Design, MultiRing, Ring, SiteContext } from "./types";
 import { assumptionsOf } from "./yield";
@@ -132,22 +133,37 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
     actual: open, pass: open >= bc.requiredM2 - EPS, source: bc.binding === "BKK ข้อ 52" ? SRC.bkk("ข้อ 52") : SRC.mr55("ข้อ 33"),
   });
 
+  // Switched-off rules (envelope.ts TOGGLEABLE_RULES, DECISIONS D-16): the setback checks use the same relaxed
+  // requirement as the envelope, but a design that meets only the relaxed one is a "flag", never a pass, and the
+  // label gives the legal value. With no rule switched off the relaxed and legal requirements are the same.
+  const off = switchedOff(ctx);
+  const graded = (act: number, legal: number, relaxed: number): boolean | "flag" =>
+    act >= legal - EPS ? true : act >= relaxed - EPS ? "flag" : false;
+  const offNote = (pass: boolean | "flag", legal: number) => (pass === "flag" ? ` (rule switched off; the law asks ${r2(legal)} m)` : "");
+
   // Road setback (MR55 ข้อ 41 / BKK ข้อ 50); a high-rise needs 6 m from every boundary (MR33 ข้อ 4).
   const size = { storeys: floors.length, heightM, floorAreaM2: gfa, isHouse: false };
   const roadReq = Math.max(roadSetbackM(W, size), isHigh ? sideSetbackM(HIGH_RISE_M) : 0);
+  const sideRelaxed = isHigh ? (off.has("highrise-setback") ? sideSetbackM(HIGH_RISE_M - 1) : sideSetbackM(HIGH_RISE_M)) : sideSetbackM(heightM);
+  const roadRelaxed = off.has("road-setback") ? sideRelaxed
+    : Math.max(roadSetbackM(W, size), isHigh && !off.has("highrise-setback") ? sideSetbackM(HIGH_RISE_M) : 0);
   const roadAct = floors.reduce((m, f) => Math.min(m, roadDist(f.polygon)), Infinity);
+  const roadPass = graded(roadAct, roadReq, Math.min(roadReq, roadRelaxed));
   checks.push({
-    id: "road-setback", label: `Distance from the road boundary ≥ ${r2(roadReq)} m`, required: roadReq, actual: roadAct,
-    pass: roadAct >= roadReq - EPS, source: isHigh && roadReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 41"),
+    id: "road-setback", label: `Distance from the road boundary ≥ ${r2(roadPass === "flag" ? roadRelaxed : roadReq)} m${offNote(roadPass, roadReq)}`,
+    required: roadPass === "flag" ? roadRelaxed : roadReq, actual: roadAct,
+    pass: roadPass, source: isHigh && roadReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 41"),
   });
 
   // Side and rear setbacks for walls with openings (MR55 ข้อ 50; MR33 ข้อ 4 for H ≥ 23 m or extra-large).
   const sideReq = isHigh ? sideSetbackM(HIGH_RISE_M) : sideSetbackM(heightM);
   const sideAct = otherEdges.length
     ? floors.reduce((m, f) => Math.min(m, sideDist(f.polygon)), Infinity) : Infinity;
+  const sidePass = graded(sideAct, sideReq, sideRelaxed);
   checks.push({
-    id: "side-setback", label: `Distance from side and rear boundaries ≥ ${sideReq} m`, required: sideReq, actual: sideAct,
-    pass: sideAct >= sideReq - EPS, source: sideReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 50"),
+    id: "side-setback", label: `Distance from side and rear boundaries ≥ ${sidePass === "flag" ? sideRelaxed : sideReq} m${offNote(sidePass, sideReq)}`,
+    required: sidePass === "flag" ? sideRelaxed : sideReq, actual: sideAct,
+    pass: sidePass, source: sideReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 50"),
   });
 
   // Height plane (MR55 ข้อ 44): every floor's top ≤ 2 × (ROW + its distance to the road edge). Report the worst floor.
@@ -157,9 +173,13 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
     const limit = 2 * (W + roadDist(f.polygon));
     if (limit - top < worst.margin) worst = { top, limit, margin: limit - top };
   }
+  const planeOk = worst.margin >= -EPS;
+  const planeOff = !planeOk && off.has("height-plane");
   checks.push({
-    id: "height-plane", label: "Height ≤ 2 × (road width + distance from the road) at every floor (m)",
-    required: Number.isFinite(worst.limit) ? worst.limit : 0, actual: worst.top, pass: worst.margin >= -EPS, source: SRC.mr55("ข้อ 44"),
+    id: "height-plane", label: "Height ≤ 2 × (road width + distance from the road) at every floor (m)"
+      + (planeOff ? " (rule switched off; this design breaks it)" : ""),
+    required: Number.isFinite(worst.limit) ? worst.limit : 0, actual: worst.top, pass: planeOk ? true : planeOff ? "flag" : false,
+    source: SRC.mr55("ข้อ 44"),
   });
 
   // High-rise / extra-large land gate (MR33 ข้อ 2).

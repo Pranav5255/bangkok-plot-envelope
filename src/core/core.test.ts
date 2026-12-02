@@ -342,3 +342,25 @@ test("citations: every rule for condo, office and low-rise names an instrument o
   expect(eia.source.article).toContain("ลำดับ 31");
   expect(c.applicableRules(sukhumvit({ type: "office" })).find((r) => r.id === "eia")!.source.article).toContain("ลำดับ 27");
 });
+
+test("toggles: designs on a relaxed envelope flag the switched-off rule, never pass it silently", () => {
+  for (const id of c.TOGGLEABLE_RULES) {
+    const x = sukhumvit({ disabledRules: [id] });
+    const ds = c.generateDesigns(x, c.computeEnvelope(x));
+    expect(ds.length, id).toBeGreaterThanOrEqual(1);
+    for (const d of ds) {
+      const checks = c.checkDesign(x, d);
+      expect(checks.filter((k) => k.pass === false).map((k) => k.id), `${id} ${d.name}`).toEqual([]);
+      // Checked against the law alone, any breach shows up as a fail there.
+      const legal = c.checkDesign(sukhumvit(), d);
+      for (const k of checks.filter((k) => k.pass === "flag" && k.id !== "eia")) {
+        expect(legal.find((l) => l.id === k.id)?.pass, `${id} ${d.name} ${k.id}`).toBe(false);
+        expect(k.label).toMatch(/switched off/);
+      }
+    }
+  }
+  const x = sukhumvit({ disabledRules: ["highrise-setback"] });
+  const flagged = c.generateDesigns(x, c.computeEnvelope(x)).flatMap((d) => c.checkDesign(x, d))
+    .filter((k) => k.id === "side-setback" && k.pass === "flag");
+  expect(flagged.length).toBeGreaterThan(0);
+});
