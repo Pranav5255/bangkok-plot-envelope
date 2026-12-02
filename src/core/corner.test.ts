@@ -242,22 +242,22 @@ describe("corner plot rules and checks use the same per-edge numbers", () => {
 
 /**
  * (f) Regression: with no extraRoads the core is byte-identical to the code before corner plots. The fingerprints
- * were recorded against main at 1747375 (before any corner-plot change) and re-recorded against main at 2c407f6
- * (A07 merge: X01 added Rule.offEffect to applicableRules) with the same fingerprint code, still without corner plots.
+ * were recorded against main at 1747375 (before any corner-plot change) and re-recorded against main at aed75d9
+ * (A07 merge: X01 added Rule.offEffect to applicableRules, A08 picks the class with the largest allowed GFA) with the same fingerprint code, still without corner plots.
  */
 const BASELINE: [string, Partial<c.SiteContext>, string][] = [
   ["rect ROW 8 condo", { roadRowM: 8 }, "16105:394a8a57"],
-  ["rect ROW 12 condo", { roadRowM: 12 }, "26466:f2b1fe32"],
-  ["rect ROW 20 condo", { roadRowM: 20 }, "26820:ad56cd52"],
-  ["rect ROW 30 condo", { roadRowM: 30 }, "27707:392bfb1e"],
+  ["rect ROW 12 condo", { roadRowM: 12 }, "26466:42d8ef43"],
+  ["rect ROW 20 condo", { roadRowM: 20 }, "26820:f18e4c33"],
+  ["rect ROW 30 condo", { roadRowM: 30 }, "27707:0de3fe89"],
   ["rect ROW 4 condo", { roadRowM: 4 }, "16166:8a8e9aaa"],
-  ["rect ROW 12 office", { roadRowM: 12, type: "office" }, "26166:00e34b73"],
+  ["rect ROW 12 office", { roadRowM: 12, type: "office" }, "26166:5ad8f6e2"],
   ["rect ROW 20 lowrise", { roadRowM: 20, type: "lowrise" }, "16298:eea5e512"],
-  ["rect ROW 20 condo, edge 1", { roadRowM: 20, roadEdge: 1 }, "24848:dcd09f4e"],
-  ["rect ROW 20 height-plane off", { roadRowM: 20, disabledRules: ["height-plane"] }, "27423:c6c25ec5"],
+  ["rect ROW 20 condo, edge 1", { roadRowM: 20, roadEdge: 1 }, "24848:efb13677"],
+  ["rect ROW 20 height-plane off", { roadRowM: 20, disabledRules: ["height-plane"] }, "27423:c1c90e42"],
   ["rect ROW 12 road+highrise setback off", { roadRowM: 12, disabledRules: ["road-setback", "highrise-setback"] }, "25100:f8c14f33"],
   ["L ROW 12 condo", { plot: L, roadRowM: 12, stationDistanceM: 200 }, "40333:2f3a065f"],
-  ["L2 ROW 4 office, edge 3", { plot: L2, roadRowM: 4, roadEdge: 3, type: "office" }, "23853:ea70453c"],
+  ["L2 ROW 4 office, edge 3", { plot: L2, roadRowM: 4, roadEdge: 3, type: "office" }, "23853:d2a5a80f"],
 ];
 
 describe("(f) no extraRoads: byte-identical to before corner plots", () => {

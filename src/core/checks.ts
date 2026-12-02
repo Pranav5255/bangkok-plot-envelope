@@ -5,7 +5,7 @@
 import { plotArea, pointInRing, pointSegDist, segSegDist, usablePlot } from "./geometry";
 import { unionArea } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, minFloorHeightM, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
 import { roadEdges, switchedOff } from "./envelope";
@@ -18,6 +18,11 @@ type Pt = [number, number];
 
 /** Geometric comparisons allow this much (Clipper's grid and the buffers' 0.3 µm inflation are far below it). */
 const EPS = 1e-6;
+/**
+ * Ground covered by upper floors beyond the footprint below this is rounding, m². Clipper works on a 1e-7 m grid
+ * (offset.ts), so a rounded boundary moves by ~1e-7 m: on a 1,000 m outline that is 1e-4 m² (1 cm²).
+ */
+const OVERHANG_NOISE_M2 = 1e-4;
 /** EIA ลำดับ 31 (residential): ≥ 80 units or ≥ 4,000 m² usable area. */
 export const EIA_UNITS = 80;
 export const EIA_AREA_M2 = 4_000;
@@ -29,8 +34,8 @@ const EXTRA_LARGE_M2 = 10_000;
 /** Where the 23 m line is defined (building_control.md:46, 61-64); the low-rise rule and check cite it. */
 export const LOWRISE_ARTICLE = "ข้อ 1 (high-rise = height ≥ 23 m, as in Building Control Act s.4)";
 
-/** MR55 ข้อ 22 (mr55.txt:185-189): dwelling rooms 2.60 m, offices 3.00 m. */
-export const minFloorHeightM = (t: BuildingType) => (t === "office" ? 3.0 : 2.6);
+// MR55 ข้อ 22 minimum floor-to-floor; defined in rules.ts so the envelope can name it too (DECISIONS D-25).
+export { minFloorHeightM };
 
 /**
  * Parking spaces required (BKK ข้อ 83-85, building_control.md:300-327), Bangkok inner-area rates:
@@ -121,7 +126,12 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   });
 
   // Open space = land not covered by any floor (G56 ข้อ 4: "ที่ว่างอันปราศจากสิ่งปกคลุม").
-  const covered = Math.max(d.footprintArea ?? 0, unionArea([...new Set(floors.map((f) => f.polygon))]));
+  // An upper floor that overhangs the footprint covers more land. Overhang below OVERHANG_NOISE_M2 is Clipper's grid
+  // rounding (the generator's floors are plate ∩ nested envelope floors), not a cantilever: counting it made the open
+  // space differ from plot − footprint by ~1e-6 m² (R28; property.test.ts, DECISIONS D-25).
+  const foot = d.footprintArea ?? 0;
+  const overhang = unionArea([...new Set(floors.map((f) => f.polygon))]) - foot;
+  const covered = overhang > OVERHANG_NOISE_M2 ? foot + overhang : foot;
   const open = plotM2 - covered;
   const osr = zoningOpenSpace(r, gfa);
   checks.push({

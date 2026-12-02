@@ -6,7 +6,7 @@
 import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, lowRiseTopM, minFloorHeightM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
 import { zoneRules } from "./zones";
@@ -142,8 +142,9 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * CONTRACT computeEnvelope. Policy:
  *  - MR33 ข้อ 2 gate passes → high-rise envelope: every edge ≥ 6 m (MR33 ข้อ 4), road edge max(6, ข้อ 41).
  *  - gate fails → floors with top < 23 m, 3 m sides (MR55 ข้อ 50, 9 < H < 23), GFA < 10,000; `highrise-gate` binds.
- *  - If the chosen class leaves no footprint, the next lower class is tried (high → mid → low, where low is
- *    H ≤ 9 m with 2 m sides): a plot too narrow for a tower may still take a smaller building.
+ *  - Every class that applies is tried (high → mid → low, where low is H ≤ 9 m with 2 m sides) and the one with the
+ *    largest allowed GFA is the envelope (ties keep the taller class): a plot too narrow for a useful tower still
+ *    gets the smaller building the law allows there (DECISIONS D-25).
  *  - type "lowrise" never gets the high class (rule `lowrise-height`, DECISIONS D-19): its floors stop at the tallest
  *    whole floor below 23 m, so none of the high-rise rules (6 m all round, the gate) applies to it.
  * Unknown zone: returns an empty envelope with binding ["zone"] instead of throwing, so the UI can show a message.
@@ -241,7 +242,12 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     } else if (!highAllowed) {
       // A mid/low envelope must stay below 10,000 m²: an extra-large building falls under MR33 too.
       limits.push({ id: "highrise-gate", value: BELOW_EXTRA_LARGE_M2 });
-    } else if (!off.has("highrise-setback")) {
+    } else {
+      // ≥ 10,000 m² is extra-large whatever the height, so the MR33 ข้อ 2 gate's GFA tier holds for a lower class too
+      // (> 30,000 m² needs an 18 m road). It is not toggleable; without it a mid-rise with `highrise-setback` off (or
+      // a low-rise) on a 10-17 m road was allowed 63,894 m² (DECISIONS D-25).
+      if (gateCapM2 < Infinity) limits.push({ id: "highrise-gate", value: gateCapM2 });
+      if (off.has("highrise-setback")) return limits;
       // The gate passed but the 6 m all-round high-rise footprint was empty (the fallback to a lower class), or the
       // type is low-rise: the cap is kept, because ≥ 10,000 m² is extra-large whatever the height and would need that
       // 6 m setback (MR33 ข้อ 1, ข้อ 4); it is labelled `highrise-setback` (A01 review note 2). With that rule
@@ -256,58 +262,70 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     return 2 * (W + Math.max(...plot.map((p) => pointSegDist(p, a, b))));
   };
 
-  let chosen: Scheme | undefined;
-  let sliced: Sliced = { floors: [], planeCut: false, heightCut: false };
+  // Allowed GFA of one class's sliced envelope: the smallest of the limits; every limit equal to that minimum is
+  // reported as binding.
+  const evaluate = (s: Scheme, sliced: Sliced): Envelope => {
+    const { floors, planeCut, heightCut } = sliced;
+    const geomGfaM2 = floors.reduce((sum, f) => sum + f.area, 0);
+    const limits = capLimits(s.kind === "high");
+    const geomId = planeCut ? "height-plane" : s.sideId;
+    limits.push({ id: geomId, value: geomGfaM2 });
+    const maxGfaM2 = Math.min(...limits.map((l) => l.value));
+    const binding = new Set(limits.filter((l) => l.value <= maxGfaM2 + 1e-6).map((l) => l.id));
+    if (!highAllowed) binding.add("highrise-gate"); // the gate capped the height even if the GFA cap does not bind
+    if (planeCut && maxGfaM2 >= geomGfaM2 - 1e-6) binding.add("height-plane");
+    // The low-rise cap stopped the floors below 23 m (not the ≤ 9 m class, whose 2 m sides end it at 9 m).
+    if (lowRiseCap && heightCut && s.kind === "mid") binding.add("lowrise-height");
+    const top = floors[floors.length - 1];
+    return { footprint: floors[0].polygon, floors, maxHeightM: top.z + f2f, maxGfaM2, geomGfaM2, binding: [...binding] };
+  };
+  // Upper bound on a class's allowed GFA before slicing it: its caps, and every floor it may have at full plot area.
+  const bound = (s: Scheme): number => {
+    const caps = Math.min(...capLimits(s.kind === "high").map((l) => l.value));
+    if (s.kind === "high") return caps;
+    let levels = 0;
+    while (levels < MAX_LEVELS && s.fits((levels + 1) * f2f)) levels++;
+    return Math.min(caps, levels * plotM2);
+  };
+
+  // A smaller building is always allowed where a taller one is, so the envelope is the class with the largest allowed
+  // GFA (ties keep the taller class, which is tried first). Taking the first non-empty class instead gave a 12.3 m
+  // deep plot a 0.3 m-wide high-rise strip of 356 m² where the mid-rise class allows 3,125 m² (DECISIONS D-25).
+  // A class whose upper bound cannot beat the best so far is not sliced, so the usual case (the high class reaches
+  // its FAR cap) costs no more than before.
+  let tried: Scheme | undefined;
+  let best: Envelope | null = null;
   for (const s of schemes) {
+    if (best && best.maxGfaM2 >= bound(s) - 1e-9) continue;
     const planeOff = off.has("height-plane")
       ? { topM: planeOffTop(), capM2: Math.min(...capLimits(s.kind === "high").map((l) => l.value)) }
       : null;
-    sliced = slice(ctx, roads, s, f2f, planeOff);
-    chosen = s;
-    if (sliced.floors.length > 0) break;
+    const sliced = slice(ctx, roads, s, f2f, planeOff);
+    tried = s;
+    if (sliced.floors.length === 0) continue;
+    const env = evaluate(s, sliced);
+    if (!best || env.maxGfaM2 > best.maxGfaM2 + 1e-9) best = env;
   }
+  // A floor-to-floor height below MR55 ข้อ 22 (3.00 m office, 2.60 m dwelling) fails every design's checklist, so no
+  // design is offered; name it here, or the "no design fits" message blamed the setbacks (DECISIONS D-25).
+  const lowFloors = f2f < minFloorHeightM(ctx.type) - 1e-9 ? ["floor-height"] : [];
+  if (best) return lowFloors.length ? { ...best, binding: [...best.binding, ...lowFloors] } : best;
 
-  if (!chosen || sliced.floors.length === 0) {
-    // Infeasible: name the setback(s) that empty level 1 on their own; if neither does alone, both together do.
-    const s = chosen ?? schemes[schemes.length - 1];
-    const binding: string[] = [];
-    if (s) {
-      const dRoads = roads.map((r, k) => (off.has("height-plane") ? s.roads[k] : Math.max(s.roads[k], f2f / 2 - r.rowM)));
-      const roadAlone = plot.map(() => 0);
-      const sideAlone = plot.map(() => s.side);
-      roads.forEach((r, k) => { roadAlone[r.edge] = dRoads[k]; sideAlone[r.edge] = 0; });
-      const roadEmpties = area(setbackFootprint(plot, roadAlone)) <= MIN_FLOOR_M2;
-      const sideEmpties = area(setbackFootprint(plot, sideAlone)) <= MIN_FLOOR_M2;
-      if (sideEmpties) binding.push(s.sideId);
-      if (roadEmpties) binding.push(dRoads.some((d, k) => d > s.roads[k]) ? "height-plane" : s.roadId);
-      if (!sideEmpties && !roadEmpties) binding.push(s.sideId, s.roadId);
-    }
-    if (!highAllowed) binding.push("highrise-gate");
-    return emptyEnvelope([...new Set(binding)]);
+  // Infeasible: name the setback(s) that empty level 1 on their own; if neither does alone, both together do.
+  // Every road edge (corner plots, DECISIONS D-A07) counts as road, never as side.
+  const s = tried ?? schemes[schemes.length - 1];
+  const binding: string[] = [];
+  if (s) {
+    const dRoads = roads.map((r, k) => (off.has("height-plane") ? s.roads[k] : Math.max(s.roads[k], f2f / 2 - r.rowM)));
+    const roadAlone = plot.map(() => 0);
+    const sideAlone = plot.map(() => s.side);
+    roads.forEach((r, k) => { roadAlone[r.edge] = dRoads[k]; sideAlone[r.edge] = 0; });
+    const roadEmpties = area(setbackFootprint(plot, roadAlone)) <= MIN_FLOOR_M2;
+    const sideEmpties = area(setbackFootprint(plot, sideAlone)) <= MIN_FLOOR_M2;
+    if (sideEmpties) binding.push(s.sideId);
+    if (roadEmpties) binding.push(dRoads.some((d, k) => d > s.roads[k]) ? "height-plane" : s.roadId);
+    if (!sideEmpties && !roadEmpties) binding.push(s.sideId, s.roadId);
   }
-
-  const { floors, planeCut, heightCut } = sliced;
-  const geomGfaM2 = floors.reduce((s, f) => s + f.area, 0);
-  const isHigh = chosen.kind === "high";
-
-  // Allowed GFA: the smallest of the limits; every limit equal to that minimum is reported as binding.
-  const limits = capLimits(isHigh);
-  const geomId = planeCut ? "height-plane" : chosen.sideId;
-  limits.push({ id: geomId, value: geomGfaM2 });
-  const maxGfaM2 = Math.min(...limits.map((l) => l.value));
-  const binding = new Set(limits.filter((l) => l.value <= maxGfaM2 + 1e-6).map((l) => l.id));
-  if (!highAllowed) binding.add("highrise-gate"); // the gate capped the height even if the GFA cap does not bind
-  if (planeCut && maxGfaM2 >= geomGfaM2 - 1e-6) binding.add("height-plane");
-  // The low-rise cap stopped the floors below 23 m (not the ≤ 9 m class, whose 2 m sides end it at 9 m).
-  if (lowRiseCap && heightCut && chosen.kind === "mid") binding.add("lowrise-height");
-
-  const top = floors[floors.length - 1];
-  return {
-    footprint: floors[0].polygon,
-    floors,
-    maxHeightM: top.z + f2f,
-    maxGfaM2,
-    geomGfaM2,
-    binding: [...binding],
-  };
+  if (!highAllowed) binding.push("highrise-gate");
+  return emptyEnvelope([...new Set([...binding, ...lowFloors])]);
 }
