@@ -210,7 +210,7 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Left on purpose (legal or design edges, asserted as "cannot fit"): slivers whose envelope is thinner than `MIN_PLATE_THICKNESS_M` (3 m) get no design. A 200 × 6 m plot has a 2 m-deep mid-rise envelope, and `side-setback` is named. Over the 300 cases, 111 get no design: tiny plots, slivers, and offices with a 2.6 m floor-to-floor. Some narrow plots get only the slab, because the half-size tower plate is under 3 m thick. CONTRACT's "≥ 2 designs when feasible" is not met there, and this suite does not assert it.
 
 ## D-27: Frame time while orbiting the 3D scene is measured; the context buildings get a minzoom of 14
-- What is measured: `window.__app.measureOrbit({ seconds = 4, degPerSec = 45, pitch? })` (`src/ui/perf.ts`) turns the bearing with one `jumpTo` per `requestAnimationFrame` and returns the time between consecutive frames as `{ frames, p50, p95, max, longFrames }` in ms (nearest-rank percentiles; long = over 33 ms). Every `jumpTo` asks MapLibre for a repaint, so every frame draws the basemap, the context buildings, the envelope and the design. The stats helper is unit-tested (`src/ui/perf.test.ts`). The measurement scene: preset 1 (the L plot), envelope and the first design shown, zoom 18 (the preset framing), pitch 60, 1440×900 viewport, device pixel ratio 1, headless Chromium with SwiftShader (software GL, `--use-angle=swiftshader`), on a 10-core laptop shared with other test runs (load average 8 to 20 during every run).
+- What is measured: `window.__app.measureOrbit({ seconds = 4, degPerSec = 45, pitch? })` (`src/ui/perf.ts`) turns the bearing with one `jumpTo` per `requestAnimationFrame` and returns the time between consecutive frames as `{ frames, p50, p95, max, longFrames }` in ms (nearest-rank percentiles; long = over 33 ms). Every `jumpTo` asks MapLibre for a repaint, so every frame draws the basemap, the context buildings, the envelope and the design. The stats helper is unit-tested (`src/ui/perf.test.ts`). The measurement scene: preset 1 (the L plot), envelope and the first design shown, zoom 18 (the preset framing), pitch 60, 1440×900 viewport, device pixel ratio 1, headless Chromium with SwiftShader (software GL, `--use-angle=swiftshader`), on a 10-core laptop shared with other test runs (load average 8 to 20 during every run except the last row below).
 - Results at the preset view (three runs each, the median shown; individual runs vary by 2× under that load):
 
   | run | p50 ms | p95 ms | max ms |
@@ -218,7 +218,8 @@ Only choices a reviewer would question. Each one has the reason, what was reject
   | before any change | 50.0 | 100.1 | 183.3 |
   | before, interleaved with the after build | 33.4 | 66.7 | 150.0 |
   | after, interleaved with the before build | 50.0 | 83.3 | 116.6 |
-  | after, merged with main (final) | 49.9 | 83.4 | 149.9 |
+  | after, merged with main | 49.9 | 83.4 | 149.9 |
+  | after, final merge, machine quieter (load 4 to 5) | 33.3 | 50.0 | 66.7 |
 
   Before and after are the same within the noise at this view: the change below does nothing at zoom 18. p95 is above the 33 ms target under SwiftShader. A real GPU in a headed browser was not measured, so no claim about it is made here. Run `__app.measureOrbit({ pitch: 60 })` in the console on the deployed site to get that number.
 - Where the time goes (profile, same scene):
