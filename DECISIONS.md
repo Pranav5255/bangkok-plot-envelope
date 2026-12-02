@@ -44,3 +44,9 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Adopted, as requirements: rule citations beside each value; Thai units; share link; parking count; a one-page client report; side-by-side design comparison; unit and sellable-area yield with labelled, editable assumptions.
 - Rejected: a cost or revenue estimate. We have no sourced Bangkok cost or price data, and an unsourced number would undermine the sourced rules.
 - Differentiators we keep: rules from the Thai gazette cited by article; the draft-plan toggle; the height-plane view; condo tiers by road and station distance; BMA right-of-way data.
+
+## D-11: Basemap is OpenFreeMap Positron; a plot on a zone boundary counts as crossing it
+- Planned: CARTO Positron raster tiles, keyless and OSM-based. Checked 2026-12-03: every CARTO host and variant (`{a-d}.basemaps.cartocdn.com/light_all`, `rastertiles/light_all`, `rastertiles/voyager`, with and without `@2x`) returns the same 2,049-byte "API KEY REQUIRED" image (etag `wm-…-light`). So CARTO now needs a key and is not used.
+- Chosen: OpenFreeMap's Positron style (`tiles.openfreemap.org/styles/positron`): keyless vector tiles from OpenStreetMap, the same quiet Positron design, so the zone colours and the envelope stand out. It also carries Thai labels. Attribution: "OpenFreeMap © OpenMapTiles Data from OpenStreetMap". If the style cannot be fetched, the map falls back to a plain background and the plot tools still work.
+- Rejected: Mapbox and MapTiler (need a key); OSM's own tile server (its usage policy discourages app traffic); CARTO (now needs a key, see above).
+- A plot counts as touching a zone if it shares any point with the zone polygon, so a plot drawn exactly on a boundary is flagged as crossing it. That is deliberate: the tool never silently picks one zone's rules (R06).
