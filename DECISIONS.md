@@ -96,3 +96,11 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - The EIA rule cites its annex item as "ลำดับ" (item), not "ข้อ", because the notification numbers project types that way; the instrument names the parent National Environmental Quality Act.
 - The design checklist follows the same toggles: a design that meets only the relaxed setback or breaks the switched-off height plane gets `pass: "flag"` with "rule switched off" and the legal value in the label, never a green pass, so it is still shown but never looks legal.
 - Lane B must add these fields to CONTRACT.md or read this entry.
+
+## D-17: Concept designs in the panel and on the map
+- After each successful `computeEnvelope`, `recompute` calls `generateDesigns` and then `checkDesign` for each design, inside try/catch. A "not implemented" error shows "Designs: not available yet"; any other error shows its message. With no envelope, `designs` is `[]` and `checks` is `{}`. Both are returned by `window.__app.getState()`.
+- Only the selected design is drawn: one solid burnt-orange fill-extrusion layer (`design`, one feature per floor ring, base `z`, height `h`) beside the translucent violet envelope, which stays visible. The layer sits above the context buildings and below the plot outline. Switching tab redraws it, and removing the plot clears it. The first design is selected by default; the selection is kept by design id across recomputes and falls back to the first design if the id is gone.
+- PASS, FAIL and FLAG are shown as the word plus colour (badge and a coloured left edge), never colour alone. Each row shows label, required, actual and the check's source (instrument, article).
+- The reconciliation writes the three formulas with the design's own numbers: GFA = sum of floor areas (n floors), FAR = GFA ÷ plot area (the `far` check's actual), open space = plot area − footprint (the `osr` check's actual). The comparison table is always visible with one column per design; `passes` counts `pass === true`.
+- When `generateDesigns` returns `[]` for a valid plot, a "No design fits" box (`designs-empty`) names the binding rule from the envelope, and nothing is drawn (R29).
+- Still to come: the rules list, rule toggles (R25), yield assumptions (R49) and the print report (R47).
