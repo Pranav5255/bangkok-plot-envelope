@@ -143,3 +143,9 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - A switched-off rule gets an "OFF, illustration only" badge, and the envelope stats add "Not legal: N rule(s) switched off", so that envelope is never read as the legal one.
 - Designs are still checked against every rule: `checkDesign` (core/checks.ts) reads `disabledRules` and grades the setback checks as a pass against the legal value, "flag" if it only meets the relaxed value (label states the legal value), or fail. It never gives a green pass to a design that breaks a switched-off rule. Designs are generated against the relaxed envelope, so with a rule off they can be flags.
 - Hover or focus on a rule row sets `highlightRule` and a row style only; the 3D highlight waits for R01.
+
+## D-21: Client report is a hidden DOM section fed from getState and shown only under @media print
+- Client report is a hidden DOM section fed from getState and shown only under @media print (browser print-to-PDF), so it cannot disagree with the screen; chosen over a PDF library to keep the bundle small and the report one source of truth.
+- `src/ui/report.ts` builds it from the same state `getState()` returns (plot, rules, envelope, designs, checks); the reconciliation text mirrors designs.ts. The "Print report" button is in the panel header and is disabled with no valid plot, where the report reads "No valid plot".
+- Print CSS: A4, 10 mm margin, 8.5 pt text (7.5 pt for rule and check rows), two columns; the preset-1 plot with two designs prints on one page (checked by PDF render).
+- For the test author: R07's footprint assertion is blocked by the 6 m high-rise strip (R16), which applies on every edge and beats the 2 m road setback at ROW 30, so the footprint is identical for edge 0 and edge 2. Not a UI bug; not touched here.

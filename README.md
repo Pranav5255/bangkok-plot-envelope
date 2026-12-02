@@ -60,6 +60,8 @@ Not modelled:
 
 See DECISIONS.md.
 
+- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, both designs with PASS/FAIL/FLAG, reconciliation).
+
 ## Share links
 
 "Copy share link" gives a `#s=` link that reopens the same plot, road edge, width, type and plan; the address bar itself never shows coordinates, and the token hides the plot but does not encrypt it.
