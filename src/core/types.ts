@@ -18,6 +18,12 @@ export interface SiteContext {
   // Rule ids the user switched off. Only ids in TOGGLEABLE_RULES (envelope.ts) have an effect; any other id,
   // including the mandatory zone limits "far" and "osr", is ignored.
   disabledRules?: string[];
+  // Corner plots (DECISIONS D-24): other plot edges that also face a public road, each with its own right-of-way.
+  // Each gets its own MR55 ข้อ 41 road setback and its own ข้อ 44 height plane (the envelope keeps the lowest plane
+  // at every point). Entries with a non-integer or out-of-range edge, the main roadEdge, a repeated edge, or a rowM
+  // that is not a finite number ≥ 0 are ignored; of the rest only the first 3 are used. Omitted or [] = one road,
+  // exactly as before. The high-rise gate and the size tiers still use the main road (roadEdge, roadRowM).
+  extraRoads?: { edge: number; rowM: number }[];
 }
 
 export interface ZoneRules {
