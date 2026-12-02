@@ -18,7 +18,7 @@ export const SRC = {
   mr55: (article: string): RuleSource => ({ instrument: "Ministerial Regulation No. 55 (B.E. 2543), as amended", article, url: URL.mr55 }),
   mr33: (article: string): RuleSource => ({ instrument: "Ministerial Regulation No. 33 (B.E. 2535), as amended", article, url: URL.mr33 }),
   bkk: (article: string): RuleSource => ({ instrument: "BMA Building Control Ordinance B.E. 2544", article, url: URL.bkk }),
-  eia: (article: string): RuleSource => ({ instrument: "MNRE notification on projects needing an EIA, B.E. 2566", article, url: URL.eia }),
+  eia: (article: string): RuleSource => ({ instrument: "MNRE notification under the National Environmental Quality Act B.E. 2535: projects that need an EIA (B.E. 2566)", article, url: URL.eia }),
 };
 
 /** G56 zone clause numbers (zones.ts comments; brief/research/zoning.md §2). */
