@@ -95,7 +95,7 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   const gfa = d.gfa;
   const heightM = d.heightM;
   const isHigh = heightM >= HIGH_RISE_M || gfa >= EXTRA_LARGE_M2;
-  // The main road first, then a corner plot's extra roads (DECISIONS D-22); each road edge is checked on its own.
+  // The main road first, then a corner plot's extra roads (DECISIONS D-23); each road edge is checked on its own.
   const roads = roadEdges(ctx, n);
   const corner = roads.length > 1;
   const otherEdges = plot.map((_, i) => i).filter((i) => !roads.some((r) => r.edge === i));
@@ -184,7 +184,7 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   });
 
   // Height plane (MR55 ข้อ 44): every floor's top ≤ 2 × (ROW + its distance to the road edge). Report the worst floor.
-  // One check per road edge with that road's width; meeting all of them is meeting the lowest plane (D-22).
+  // One check per road edge with that road's width; meeting all of them is meeting the lowest plane (D-23).
   roads.forEach(({ rowM }, k) => {
     const w = k === 0 ? W : rowM;
     let worst = { top: 0, limit: Infinity, margin: Infinity };

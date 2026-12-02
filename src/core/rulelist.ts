@@ -51,7 +51,7 @@ export function applicableRules(ctx: SiteContext): Rule[] {
   // Road setback for any building over 2 storeys or 8 m (every condo or office this tool designs).
   const roadSbOf = (w: number) => roadSetbackM(w, { storeys: 3, heightM: 9, floorAreaM2: 3 * plotM2, isHouse: false });
   const roadSb = roadSbOf(W);
-  // Corner plots (DECISIONS D-22): every road edge after the main one gets its own setback and height-plane rule,
+  // Corner plots (DECISIONS D-23): every road edge after the main one gets its own setback and height-plane rule,
   // and with more than one road each title names its edge.
   const roads = roadEdges(ctx, n);
   const corner = roads.length > 1;

@@ -75,7 +75,7 @@ const CASES: Case[] = [
   { name: "roadRowM Infinity", ctx: site({ roadRowM: Infinity }), invalid: true },
   { name: "roadRowM 0", ctx: site({ roadRowM: 0 }) },
   { name: "roadRowM 500", ctx: site({ roadRowM: 500 }) },
-  // Corner plots (DECISIONS D-22): a bad extra road is ignored, never a throw.
+  // Corner plots (DECISIONS D-23): a bad extra road is ignored, never a throw.
   { name: "corner: extra road with NaN rowM", ctx: site({ extraRoads: [{ edge: 1, rowM: NaN }] }) },
   { name: "corner: extra roads on every edge, ROW 0 and junk", ctx: site({ extraRoads: [
     { edge: 1, rowM: 0 }, { edge: 2, rowM: 0 }, { edge: 3, rowM: 0 }, { edge: 4, rowM: 0 }, { edge: 5, rowM: 0 },

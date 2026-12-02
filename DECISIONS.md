@@ -150,7 +150,14 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Print CSS: A4, 10 mm margin, 8.5 pt text (7.5 pt for rule and check rows), two columns; the preset-1 plot with two designs prints on one page (checked by PDF render).
 - For the test author: R07's footprint assertion is blocked by the 6 m high-rise strip (R16), which applies on every edge and beats the 2 m road setback at ROW 30, so the footprint is identical for edge 0 and edge 2. Not a UI bug; not touched here.
 
-## D-22: Corner plots: every road edge gets its own road setback and its own height plane
+## D-22: Yield assumptions are editable in the UI and always labelled as assumptions
+- Defaults come from core `DEFAULT_ASSUMPTIONS` (70% efficiency, 35 m² unit); the UI invents no numbers of its own.
+- Convention: the UI works in percent (1 to 100), core in a fraction (0 to 1). `app.ts` divides by 100 when building `SiteContext.assumptions`.
+- Sellable area and units shown are `Design.nsaM2` and `Design.units` from state, never recomputed in the UI, so cards, compare table and report agree.
+- Input is validated in the UI (efficiency in [1, 100], unit size finite and > 0). A bad value shows a message, keeps the last valid value and never reaches core, which would throw RangeError.
+- Every figure is labelled "(assumed)" and the report states the assumptions used. The yield cells sit in their own block because designs.ts belongs to the envelope/design lane.
+
+## D-23: Corner plots: every road edge gets its own road setback and its own height plane
 - Why: MR55 ข้อ 41 (road setback) and ข้อ 44 (height plane) apply to every plot edge next to a public road. With one `roadEdge`, a corner plot's side street was treated as a plain 3 m (or 6 m) side setback with no height plane, so the envelope was too generous. Corner plots are common in Bangkok.
 - Chosen: `SiteContext.extraRoads?: { edge, rowM }[]` (core, additive; CONTRACT signatures unchanged). Each extra road edge gets the ข้อ 41 setback for its own right-of-way (same building class as the main road; a high-rise still takes max(6 m, ข้อ 41)). It also gets its own ข้อ 44 plane: height ≤ 2 × (its ROW + distance to that edge). The envelope keeps the lowest plane at every point, which means a floor must satisfy every road's plane. Only edges that are not roads keep the side and rear rule (MR55 ข้อ 50 / MR33 ข้อ 4). Example: on the 40 × 60 m พ.3-33 plot on a 20 m road, a side street of ROW 8 on edge 1 cuts the envelope from 147 m to 81 m.
 - Inputs: only the first 3 usable extra roads are used. An entry is ignored, never a throw, if its edge is not an integer in range, is the main road edge, or repeats an edge already given, or if its `rowM` is not a finite number ≥ 0 (NaN, negative, Infinity). With `extraRoads` omitted or `[]`, the output is byte-identical to before: `src/core/corner.test.ts` pins fingerprints of rules, envelope, designs and checks for 12 contexts, recorded on main at 1747375. So a plot that really has roads on two sides, but where no extra road is given, behaves exactly as before, with the side street treated as a side.

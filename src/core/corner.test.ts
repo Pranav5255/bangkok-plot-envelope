@@ -1,6 +1,6 @@
 // Corner plots (MR55 ข้อ 41 and ข้อ 44 apply to every edge that faces a public road): SiteContext.extraRoads gives a
 // second (third, fourth) road edge its own road setback and its own height plane. Builder-owned, untagged helper
-// tests (DECISIONS D-22). The expected numbers are worked by hand from the rules, not read back from the code.
+// tests (DECISIONS D-23). The expected numbers are worked by hand from the rules, not read back from the code.
 //
 // Plot: 40 × 60 m rectangle, edge 0 = (0,0)→(40,0) on the main road, edge 1 = (40,0)→(40,60) on the side street.
 // On a rectangle a segment buffer is an exact strip inside the plot, so every envelope floor is a rectangle:

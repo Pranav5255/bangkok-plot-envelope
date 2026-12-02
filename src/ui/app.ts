@@ -1,6 +1,6 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  applicableRules, checkDesign, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  applicableRules, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Check, type Design, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
@@ -12,7 +12,7 @@ import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
 import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
-import { BINDING, Panel, roadLabel, type BuildingsView, type RoadView } from "./panel";
+import { BINDING, Panel, YieldPanel, roadLabel, type BuildingsView, type RoadView } from "./panel";
 import { PRESETS } from "./presets";
 import { Report, type ReportView } from "./report";
 import { centroid, lookupSite, type SiteResult } from "./site";
@@ -57,6 +57,7 @@ interface State {
   envelope: Envelope | null;
   envelopeNote: string | null;
   designs: Design[];
+  assumptions: { efficiencyPct: number; avgUnitM2: number };
   checks: Record<string, Check[]>;
   designsNote: string | null;
   origin: LngLat | null;
@@ -110,6 +111,7 @@ export function boot() {
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
+    assumptions: { efficiencyPct: Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100, avgUnitM2: DEFAULT_ASSUMPTIONS.avgUnitM2 },
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
   let buildingLayer: BuildingLayer | null = null;
@@ -144,9 +146,19 @@ export function boot() {
       plot: s.ctx?.plot ?? null, invalidReason: s.invalidReason, plan: s.plan,
       zoneCode: s.site?.kind === "one" ? s.site.code : null,
       roadName: rv?.name ?? null, roadRowM: rv?.rowM ?? null, roadSource: rv?.source ?? null,
-      type: s.type, rules: s.rules, disabledRules: s.disabledRules, envelope: s.envelope, designs: s.designs, checks: s.checks,
+      type: s.type, rules: s.rules, disabledRules: s.disabledRules, envelope: s.envelope, designs: s.designs, checks: s.checks, assumptions: s.assumptions,
     };
   };
+  const yieldPanel = new YieldPanel({
+    onEfficiency: (pct) => {
+      if (!Number.isFinite(pct) || pct < 1 || pct > 100) return "Efficiency must be between 1 and 100 percent. The value was not applied.";
+      s.assumptions = { ...s.assumptions, efficiencyPct: pct }; recompute(); return null;
+    },
+    onUnitSize: (m2) => {
+      if (!Number.isFinite(m2) || m2 <= 0) return "Unit size must be a number greater than 0 m². The value was not applied.";
+      s.assumptions = { ...s.assumptions, avgUnitM2: m2 }; recompute(); return null;
+    },
+  });
   const designsPanel = new DesignsPanel((d) => drawDesign(d));
   const designsView = () => {
     let emptyReason: string | null = null;
@@ -178,7 +190,9 @@ export function boot() {
     gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
     buildings: buildingsView(),
-  }); designsPanel.render(designsView()); report.update(reportView()); };
+  }); designsPanel.render(designsView());
+    yieldPanel.render({ ...s.assumptions, designs: s.designs.map((d) => ({ id: d.id, name: d.name, nsaM2: d.nsaM2, units: d.units })) });
+    report.update(reportView()); };
 
   /** Draws the selected design (solid) beside the translucent envelope; null clears it. */
   function drawDesign(d: Design | null) {
@@ -338,6 +352,7 @@ export function boot() {
         roadRowM: null,
         stationDistanceM: null,
         disabledRules: [...s.disabledRules],
+        assumptions: { efficiency: s.assumptions.efficiencyPct / 100, avgUnitM2: s.assumptions.avgUnitM2 },
       };
       s.ctx = ctx;
       // Invalid, outside or multi-zone: nothing is computed (envelope null, designs []).
@@ -437,7 +452,7 @@ export function boot() {
       if (!zonesLoaded(p)) void loadPlan(p).then(recompute);
     },
   }, PRESETS);
-  panelEl.querySelector(".legend")!.before(designsPanel.el);
+  panelEl.querySelector(".legend")!.before(designsPanel.el, yieldPanel.el);
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
