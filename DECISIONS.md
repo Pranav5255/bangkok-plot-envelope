@@ -81,3 +81,9 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - It is written with `replaceState` after each change (on drag end, not per drag frame), so the back button leaves the tool instead of stepping through every drag.
 - Bad or hostile values are dropped one by one, never trusted: numbers go through `Number()`, the plot is ignored if any coordinate is not finite or outside lon 90–110 / lat 0–25 or it has more than 200 corners, the type and plan come from allow-lists, the width must be finite and > 0, the edge an integer in range. The rest of the URL still loads, and no value is ever put into HTML.
 - Rejected: a hash route or `/plot/<id>` deep links. Those need a server rewrite, and plain queries work on Vercel static hosting as is.
+
+## D-16: Rules list with sources, and the GIS vs gazette conflict box
+- Every rule from `applicableRules` is one element (`rule-<id>`) showing its title, its value with unit (`Number(value.toFixed(2))`, no trailing `.00`, "no limit" for `Infinity`), `source.instrument`, `source.article` and a link to `source.url`. Rules are grouped "Shapes the envelope" and "Checked on each design". Invalid plot, outside or several zones: one line, no numbers.
+- Where the city GIS `gis_far`/`gis_osr` differ from the gazette table (`zoneRules`), a box shows both and says the gazette (ราชกิจจานุเบกษา, G56 ข้อ 20) is used: the GIS attribute is a data-entry value, not law (D-5). It is hidden when they agree.
+- R25 toggles wait for a Lane A change: a `disabledRules` option on the context plus a per-rule GFA effect.
+- Lane A / data items found: (1) rule `eia` cites "MNRE notification ... ลำดับ 31", which fails R21's citation pattern (wording in `src/core/sources.ts`); (2) the R50 fixture พ.3-16 (OBJECTID 214) is outside the baked boxes and absent from `public/data/zones-2556.geojson`, so R50 needs a data task. Evidence: tasks/B04.testbug.md.
