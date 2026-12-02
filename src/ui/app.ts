@@ -425,7 +425,7 @@ export function boot() {
   }
 
   const panel = new Panel(panelEl, {
-    onDraw: () => drawer?.start(),
+    onDraw: () => { if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
@@ -449,6 +449,7 @@ export function boot() {
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
   let drawer: PlotDrawer | null = null;
+  let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
   const roadsReady = loadRoads().then(
@@ -474,6 +475,7 @@ export function boot() {
       (drawing) => { s.drawing = drawing; render(); },
     );
     if (s.plot) drawer.setRing(s.plot);
+    if (drawPending) { drawPending = false; drawer.start(); }
     layers.placeMassing(); // the plot layers now exist: put the 3D massing under the vertices, above the outline
     map.on("style.load", () => layers?.placeMassing());
     recompute();
