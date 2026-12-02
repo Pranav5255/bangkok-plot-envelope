@@ -425,3 +425,69 @@ export class Panel {
     );
   }
 }
+
+// Yield assumptions (R49, D-22): editable efficiency (percent) and average unit size (m²), plus per-design sellable
+// area and units read from the design in state. Never recomputed here.
+export interface YieldView {
+  efficiencyPct: number;
+  avgUnitM2: number;
+  designs: { id: string; name: string; nsaM2: number; units: number }[];
+}
+export interface YieldHandlers {
+  /** Returns an error message when the value is rejected, otherwise null. */
+  onEfficiency: (pct: number) => string | null;
+  onUnitSize: (m2: number) => string | null;
+}
+
+const yfmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+export class YieldPanel {
+  readonly el: HTMLElement;
+  private eff: HTMLInputElement;
+  private size: HTMLInputElement;
+  private effMsg: HTMLElement;
+  private sizeMsg: HTMLElement;
+  private list: HTMLElement;
+
+  constructor(handlers: YieldHandlers) {
+    const mk = (id: string, label: string, attrs: Record<string, string>) => {
+      const input = h("input", { type: "number", inputmode: "decimal", id, "data-testid": id, ...attrs }) as HTMLInputElement;
+      const msg = h("p", { class: "alert", role: "alert", hidden: "" });
+      return { input, msg, field: h("div", { class: "field" }, h("label", { for: id }, label), input) };
+    };
+    const e = mk("assumption-efficiency", "Efficiency (% of GFA sellable)", { min: "1", max: "100", step: "1" });
+    const s = mk("assumption-unit-size", "Average unit size (m²)", { min: "1", step: "1" });
+    this.eff = e.input; this.size = s.input; this.effMsg = e.msg; this.sizeMsg = s.msg;
+    const wire = (input: HTMLInputElement, msg: HTMLElement, fn: (n: number) => string | null) => {
+      const apply = () => {
+        const raw = input.value.trim();
+        const n = Number(raw);
+        const err = raw === "" ? "Type a number." : fn(n);
+        msg.hidden = !err;
+        msg.textContent = err ?? "";
+        input.setAttribute("aria-invalid", String(!!err));
+        if (err) input.dataset.invalid = "true"; else delete input.dataset.invalid;
+      };
+      input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") apply(); });
+      input.addEventListener("change", apply);
+    };
+    wire(this.eff, this.effMsg, handlers.onEfficiency);
+    wire(this.size, this.sizeMsg, handlers.onUnitSize);
+    this.list = h("div", { class: "yield-list" });
+    this.el = h("section", { class: "card", "data-testid": "assumptions" },
+      h("h2", {}, "Yield assumptions (editable, not facts)"),
+      e.field, this.effMsg, s.field, this.sizeMsg,
+      h("p", { class: "hint" }, "Sellable area = GFA × efficiency. Units = sellable area ÷ average unit size. Both values are assumptions."),
+      this.list);
+  }
+
+  render(v: YieldView) {
+    // Keep what the user is typing while the field has focus and is flagged invalid; otherwise show the applied value.
+    if (!this.eff.dataset.invalid) this.eff.value = String(v.efficiencyPct);
+    if (!this.size.dataset.invalid) this.size.value = String(v.avgUnitM2);
+    this.list.replaceChildren(...v.designs.map((d) => h("p", { class: "yield-row" },
+      h("strong", {}, `${d.name}: `),
+      h("span", { "data-testid": `yield-nsa-${d.id}` }, `${yfmt.format(d.nsaM2)} m² sellable (assumed)`), " · ",
+      h("span", { "data-testid": `yield-units-${d.id}` }, `${yfmt.format(d.units)} units (assumed)`))));
+  }
+}

@@ -18,6 +18,7 @@ export interface ReportView {
   envelope: Envelope | null;
   designs: Design[];
   checks: Record<string, Check[]>;
+  assumptions: { efficiencyPct: number; avgUnitM2: number };
 }
 
 const fmt1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -75,7 +76,8 @@ export class Report {
     for (const d of v.designs.slice(0, 2)) {
       const checks = v.checks[d.id] ?? [];
       const box = h("div", { class: "rblock", "data-testid": `report-design-${d.id}` }, h("h2", {}, d.name),
-        h("p", {}, `GFA ${fmt1.format(d.gfa)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.units} units · ${d.parking} parking`));
+        h("p", {}, `GFA ${fmt1.format(d.gfa)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.parking} parking`),
+        h("p", { "data-testid": `report-yield-${d.id}` }, `${fmt1.format(d.nsaM2)} m² sellable (assumed) · ${d.units} units (assumed)`));
       for (const c of checks) {
         const m = MARK[String(c.pass)];
         box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}` },
@@ -97,6 +99,7 @@ export class Report {
         `FAR = ${fmt1.format(d.gfa)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}; ` +
         `open space = ${fmt1.format(plotM2)} − ${fmt1.format(d.footprintArea)} = ${typeof open === "number" ? fmt1.format(open) : fmt1.format(plotM2 - d.footprintArea)} m²`));
     }
+    root.append(h("p", { class: "rblock", "data-testid": "report-assumptions" }, `Yield assumptions (not facts): efficiency ${fmt1.format(v.assumptions.efficiencyPct)}% of GFA sellable, average unit ${fmt1.format(v.assumptions.avgUnitM2)} m². Sellable area = GFA × efficiency; units = sellable area ÷ unit size.`));
     root.append(recon, h("p", { class: "rfoot" }, `${CREDIT} Indicative, not legal advice.`));
   }
 }
