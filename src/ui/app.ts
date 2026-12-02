@@ -130,11 +130,11 @@ export function boot() {
   });
   void zones2556.then(recompute);
 
-  /** Moves the map onto the plot if any corner is off screen. */
+  /** Frames a plot set from outside (preset, URL, test hook) so its corners are far enough apart to drag. */
   function reveal(ring: LngLatRing) {
-    const b = map.getBounds();
-    if (ring.every((p) => b.contains(p))) return;
-    map.jumpTo({ center: centroid(ring) });
+    let w = Infinity, so = Infinity, e = -Infinity, n = -Infinity;
+    for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); so = Math.min(so, y); n = Math.max(n, y); }
+    map.fitBounds([[w, so], [e, n]], { padding: 80, maxZoom: 18, duration: 0 });
   }
 
   const app = {
