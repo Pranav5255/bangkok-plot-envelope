@@ -1,6 +1,6 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  applicableRules, checkDesign, cleanRing, computeEnvelope, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  applicableRules, checkDesign, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Check, type Design, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
@@ -51,6 +51,8 @@ interface State {
   station: { name: string; distanceM: number } | null;
   rules: Rule[];
   rulesNote: string | null;
+  disabledRules: string[];
+  highlightRule: string | null;
   envelope: Envelope | null;
   envelopeNote: string | null;
   designs: Design[];
@@ -105,7 +107,7 @@ export function boot() {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
-    lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, envelope: null, envelopeNote: null,
+    lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
@@ -160,6 +162,8 @@ export function boot() {
     envelope: s.envelope,
     rules: s.rules,
     rulesNote: s.rulesNote,
+    disabledRules: s.disabledRules,
+    highlightRule: s.highlightRule,
     gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
     buildings: buildingsView(),
@@ -314,6 +318,7 @@ export function boot() {
         roadEdge: null,
         roadRowM: null,
         stationDistanceM: null,
+        disabledRules: [...s.disabledRules],
       };
       s.ctx = ctx;
       // Invalid, outside or multi-zone: nothing is computed (envelope null, designs []).
@@ -369,6 +374,7 @@ export function boot() {
       s.lastRoad = null;
     }
     if (fresh || countChanged) s.rowOverrideM = null;
+    if (!ring || ring.length === 0) s.disabledRules = []; // cleared plot: back to the legal envelope
     s.plot = ring;
   }
 
@@ -377,6 +383,20 @@ export function boot() {
       () => { if (s.dataError?.includes(plan)) s.dataError = null; },
       () => { s.dataError = `Could not load the ${plan === "draft" ? "draft" : "2556"} plan zones. Reload the page to try again.`; },
     );
+
+  /** What-if toggle (R25, D-16): only the three toggleable envelope rules; anything else is ignored. */
+  function setRuleEnabled(id: string, enabled: boolean) {
+    if (!TOGGLEABLE_RULES.includes(id as never)) return;
+    const has = s.disabledRules.includes(id);
+    if (enabled === !has) return;
+    s.disabledRules = enabled ? s.disabledRules.filter((x) => x !== id) : [...s.disabledRules, id];
+    recompute();
+  }
+  /** Row style only; the 3D highlight waits for R01. */
+  function syncHighlight() {
+    panelEl.querySelectorAll<HTMLElement>(".rule.highlight").forEach((e) => e.classList.remove("highlight"));
+    if (s.highlightRule) panelEl.querySelector<HTMLElement>(`[data-testid="rule-${s.highlightRule}"]`)?.classList.add("highlight");
+  }
 
   const panel = new Panel(panelEl, {
     onDraw: () => drawer?.start(),
@@ -390,6 +410,8 @@ export function boot() {
     },
     onWidth: (m) => { s.rowOverrideM = m; recompute(); },
     onPreset: (p) => { void loadPlot(p.ring); },
+    onRuleToggle: (id, enabled) => setRuleEnabled(id, enabled),
+    onRuleHover: (id) => { if (s.highlightRule !== id) { s.highlightRule = id; syncHighlight(); } },
     onPlan: (p) => {
       s.plan = p;
       recompute();
@@ -496,9 +518,10 @@ export function boot() {
       designs: s.designs,
       checks: s.checks,
       lastUpdateMs: s.lastUpdateMs,
-      hiddenBuildingIds: [...s.hiddenIds], // existing buildings on the plot, hidden from the 3D view (D-20)
+      hiddenBuildingIds: [...s.hiddenIds], // existing buildings on the plot, hidden from the 3D view (D-21)
     }),
     setPlot: (ring: LngLat[]) => loadPlot(ring),
+    setRuleEnabled,
     getView: () => {
       const c = map.getCenter();
       return { center: [c.lng, c.lat] as LngLat, zoom: map.getZoom() };
