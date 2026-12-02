@@ -58,3 +58,12 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - The condo size tier (G56 ข้อ 19(9) and 20(9)) is applied only in zones whose clause has it, 2556 พ.2 and พ.3; the other zones' condo clauses and the draft plan's are not modelled.
 - Not modelled: MR33 ข้อ 2's condition that the frontage road runs on to another public road at least 10 m wide, and setback reductions for blank walls (every façade is assumed to have openings).
 - Boolean geometry uses Clipper (integer arithmetic on a 0.1 µm grid) because a floating-point sweep-line library crashed on the near-collinear edges of a 12-vertex plot.
+
+## D-14: How designs are generated and checked
+- Two designs are cut from the envelope: a "Full-plate slab" uses the largest ground plate that still leaves the required open space (the stricter of the building-control and city-plan minimums), and a "Slender tower" uses about half that plate and climbs higher; each floor is the plate intersected with that envelope floor, stacked until the allowed floor area, and a design that fails any check after its top floors are dropped is not shown.
+- Permeable ground is checked against 50% of the open space the design actually leaves (G56 "ร้อยละห้าสิบของพื้นที่ว่าง"), and the generator lays out 60% of it.
+- Parking is 1 space per 120 m² of floor area for a large building (BKK ข้อ 84(16)), or 1 per unit when units are 60 m² or more (BKK ข้อ 83(3), 84(3)), whichever is greater; offices need 1 per 60 m²; fractions round up.
+- Units and sellable area use 70% efficiency and a 35 m² average unit by default; these are the app's labelled assumptions, not sourced facts, and the user can change them.
+- The office size tier (G56 ข้อ 20) is written in operating area, which we do not know, so GFA stands in for it; operating area is never larger than GFA, so this can only be stricter than the law.
+- No floor plate may be thinner than 3 m (2 × area ÷ perimeter), so a plot whose envelope is a 2 m sliver gets no design rather than an unbuildable one.
+- Not modelled: summed parking for mixed uses, the EIA's "usable area" (we use GFA, which is larger, so the flag errs early), and condo or office size clauses in zones other than 2556 พ.2/พ.3 (the checklist flags those for a manual look).
