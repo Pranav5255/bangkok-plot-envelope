@@ -3,12 +3,18 @@ import {
   cleanRing, computeEnvelope, distanceToNearestM, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Envelope, type Plan, type Ring, type SiteContext,
 } from "../core";
-import { loadPlatforms, loadRoads, loadZones, zonesLoaded, type LngLat, type LngLatRing, type Platform, type Road, type RoadSet } from "./data";
+import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
+import {
+  loadBuildings, loadPlatforms, loadRoads, loadZones, zonesLoaded,
+  type BuildingSet, type LngLat, type LngLatRing, type Platform, type Road, type RoadSet,
+} from "./data";
 import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
 import { createMap, SiteLayers } from "./map";
-import { Panel, roadLabel, type RoadView } from "./panel";
+import { Panel, roadLabel, type BuildingsView, type RoadView } from "./panel";
+import { PRESETS } from "./presets";
 import { centroid, lookupSite, type SiteResult } from "./site";
+import { decode, encode } from "./urlstate";
 
 /** What the UI knows so far. Road edge and width stay null when no road is known; never filled with guesses. */
 export type PartialContext = Omit<SiteContext, "roadEdge" | "roadRowM" | "stationDistanceM" | "zoneCode"> & {
@@ -45,8 +51,14 @@ interface State {
   envelope: Envelope | null;
   envelopeNote: string | null;
   tilt: "jump" | "ease" | null; // tilt once after the first envelope of a newly set plot
+  // Surrounding buildings and URL state (B03)
+  buildings: BuildingSet | null;
+  buildingsFailed: boolean;
+  hiddenIds: string[]; // buildings standing on the plot, hidden from the 3D layer
+  dragging: boolean; // a vertex drag is in progress: no URL write, no building re-check
 }
 
+const BUILDINGS_ERROR = "Could not load the surrounding buildings, so the 3D context is not shown. Reload the page to try again.";
 export const NO_ROAD_MSG = "No public road found next to this plot. Pick the edge that faces the road and type its width.";
 const ROW_SOURCE: Record<string, string> = { bma: "BMA road registry (กทม.)", osm_lanes: "OSM lanes × 3.5 m" };
 const rowSourceText = (r: Road) => ROW_SOURCE[r.props.row_source] ?? `class default for ${r.props.class}: estimate`;
@@ -87,8 +99,10 @@ export function boot() {
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, envelope: null, envelopeNote: null,
-    tilt: null,
+    tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
+  let urlReady = false; // the URL is only written after the boot restore, so an early recompute cannot wipe it
+  let buildingLayer: BuildingLayer | null = null;
   let roadError: string | null = null;
   let layers: SiteLayers | null = null;
 
@@ -121,13 +135,48 @@ export function boot() {
     plan: s.plan,
     type: s.type,
     zonesPending: !!s.plot && !s.invalidReason && !zonesLoaded(s.plan) && !s.dataError,
-    dataError: [s.dataError, roadError].filter(Boolean).join(" ") || null,
+    dataError: [s.dataError, roadError, s.buildingsFailed ? BUILDINGS_ERROR : null].filter(Boolean).join(" ") || null,
     mapNote: s.mapNote,
     drawing: s.drawing,
     road: roadView(),
     envelope: s.envelope,
     envelopeNote: s.envelopeNote,
+    buildings: buildingsView(),
   });
+
+  function buildingsView(): BuildingsView {
+    const b = s.buildings;
+    if (s.buildingsFailed) return { state: "error" };
+    if (!b) return { state: "loading" };
+    const sourceName = b.source && /overture/i.test(b.source) ? "Overture" : b.source ? b.source.split(",")[0] : null;
+    return {
+      state: "ready", total: b.total, estimated: b.estimated, sourceName, release: b.release, fetched: b.fetched,
+      gobYear: b.gobYear, hidden: s.hiddenIds.length,
+    };
+  }
+
+  /** Hides the buildings standing on the current plot. Run when a plot is set or a drag ends, never per frame. */
+  function updateHidden() {
+    if (!s.buildings) return;
+    s.hiddenIds = s.invalidReason ? [] : buildingsOnPlot(s.buildings.index, s.plot);
+    buildingLayer?.hide(s.hiddenIds);
+  }
+
+  /** Writes the shareable state with replaceState (never a history entry, never a reload). */
+  function writeUrl() {
+    if (!urlReady || s.dragging) return;
+    const plot = s.plot && s.plot.length ? s.plot : null;
+    const q = encode({
+      plot,
+      edge: plot && s.edgeUserPicked ? s.pickedEdge : null,
+      width: plot ? s.rowOverrideM : null,
+      // With no plot, defaults stay out of the URL so an untouched page keeps a clean "/".
+      type: plot || s.type !== "condo" ? s.type : null,
+      plan: plot || s.plan !== "2556" ? s.plan : null,
+    });
+    const next = `${location.pathname}${q}${location.hash}`;
+    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
+  }
 
   /** Road edge, width and source for the current plot (D-13). Fills s.road*, returns nothing. */
   function resolveRoad(plot: Ring, origin: LngLat) {
@@ -245,6 +294,7 @@ export function boot() {
     drawSite(origin);
     s.lastUpdateMs = performance.now() - t0;
     render();
+    writeUrl();
     if (s.tilt && s.envelope && s.envelope.floors.length > 0) {
       if (map.getPitch() < 45) {
         if (s.tilt === "jump") map.jumpTo({ pitch: 50 });
@@ -254,7 +304,10 @@ export function boot() {
     }
   }
 
-  /** A new or reshaped plot. A changed vertex count or a fresh drawing drops the edge pick and the typed width. */
+  /**
+   * A new or reshaped plot. A fresh plot (drawing closed, preset, setPlot, URL) or a changed vertex count drops the
+   * edge pick, the typed width and the carried-over road; only the URL restore re-applies edge and width after it.
+   */
   function plotChanged(ring: LngLatRing | null, fresh: boolean) {
     const countChanged = (ring?.length ?? 0) !== (s.plot?.length ?? 0);
     if (fresh || countChanged) {
@@ -282,12 +335,13 @@ export function boot() {
       recompute();
     },
     onWidth: (m) => { s.rowOverrideM = m; recompute(); },
+    onPreset: (p) => { void loadPlot(p.ring); },
     onPlan: (p) => {
       s.plan = p;
       recompute();
       if (!zonesLoaded(p)) void loadPlan(p).then(recompute);
     },
-  });
+  }, PRESETS);
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   let drawer: PlotDrawer | null = null;
@@ -309,13 +363,30 @@ export function boot() {
       (ring, phase: ChangePhase) => {
         plotChanged(ring, phase === "drawn");
         if (phase === "drawn") s.tilt = "ease";
+        s.dragging = phase === "drag";
         recompute();
+        if (phase !== "drag") { updateHidden(); render(); }
       },
       (drawing) => { s.drawing = drawing; render(); },
     );
     if (s.plot) drawer.setRing(s.plot);
     recompute();
   });
+  // Buildings (6.6 MB) load after the zones and the first map paint, so they never hold up either.
+  void ready.then(() => new Promise<void>((resolve) => {
+    if (map.loaded()) return resolve();
+    map.once("idle", () => resolve());
+    setTimeout(resolve, 1500); // a slow basemap tile must not hold the buildings back for long
+  })).then(() => loadBuildings()).then(
+    (set) => {
+      s.buildings = set;
+      buildingLayer = new BuildingLayer(map);
+      buildingLayer.setData(set);
+      updateHidden();
+      render();
+    },
+    () => { s.buildingsFailed = true; render(); },
+  );
   void zones2556.then(recompute);
   void Promise.all([roadsReady, platformsReady]).then(recompute);
 
@@ -324,6 +395,37 @@ export function boot() {
     let w = Infinity, so = Infinity, e = -Infinity, n = -Infinity;
     for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); so = Math.min(so, y); n = Math.max(n, y); }
     map.fitBounds([[w, so], [e, n]], { padding: 80, maxZoom: 18, duration: 0 });
+  }
+
+  /**
+   * The one path for a plot set from outside: test hook, preset and URL. Resets the picked edge, typed width and
+   * carried-over road (B02 review note 2); `restore` (URL only) then re-applies edge and width. One recompute.
+   */
+  async function loadPlot(ring: LngLat[] | null, restore?: { edge: number | null; width: number | null }) {
+    await ready;
+    if (s.plan !== "2556") await loadPlan(s.plan);
+    await Promise.all([roadsReady, platformsReady]);
+    plotChanged(Array.isArray(ring) ? ring.map((p) => [Number(p?.[0]), Number(p?.[1])] as LngLat) : null, true);
+    if (restore?.edge != null && s.plot && restore.edge < s.plot.length) { s.edgeUserPicked = true; s.pickedEdge = restore.edge; }
+    if (restore?.width != null) s.rowOverrideM = restore.width;
+    s.tilt = "jump"; // programmatic: no camera animation, so a following project() call is exact
+    s.dragging = false;
+    drawer?.setRing(s.plot);
+    if (s.plot && s.plot.length && s.plot.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) reveal(s.plot);
+    recompute();
+    updateHidden();
+    render();
+  }
+
+  // Boot from the URL (R33): plan, then type, then the plot through loadPlot, then edge and width; one recompute.
+  const fromUrl = decode(location.search);
+  if (fromUrl.plan) s.plan = fromUrl.plan;
+  if (s.plan !== "2556" && !fromUrl.plot) void loadPlan(s.plan).then(recompute);
+  if (fromUrl.type) s.type = fromUrl.type;
+  if (fromUrl.plot) {
+    void loadPlot(fromUrl.plot, { edge: fromUrl.edge, width: fromUrl.width }).finally(() => { urlReady = true; writeUrl(); });
+  } else {
+    void ready.finally(() => { urlReady = true; writeUrl(); });
   }
 
   const app = {
@@ -336,16 +438,7 @@ export function boot() {
       checks: {},
       lastUpdateMs: s.lastUpdateMs,
     }),
-    async setPlot(ring: LngLat[]) {
-      await ready;
-      if (s.plan !== "2556") await loadPlan(s.plan);
-      await Promise.all([roadsReady, platformsReady]);
-      plotChanged(Array.isArray(ring) ? ring.map((p) => [Number(p[0]), Number(p[1])] as LngLat) : null, false);
-      s.tilt = "jump"; // programmatic: no camera animation, so a following project() call is exact
-      drawer?.setRing(s.plot);
-      if (s.plot && s.plot.length && s.plot.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) reveal(s.plot);
-      recompute();
-    },
+    setPlot: (ring: LngLat[]) => loadPlot(ring),
     getView: () => {
       const c = map.getCenter();
       return { center: [c.lng, c.lat] as LngLat, zoom: map.getZoom() };

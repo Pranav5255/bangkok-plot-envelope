@@ -1,4 +1,4 @@
-// Baked site data (D-7): zones, roads and platforms. Buildings arrive with B03.
+// Baked site data (D-7): zones, roads, platforms and the surrounding buildings.
 import type * as GeoJSON from "geojson"; // ships with maplibre-gl (its own types depend on it)
 import type { Plan } from "../core";
 
@@ -174,4 +174,76 @@ export function loadPlatforms(): Promise<Platform[]> {
     platformsP.catch(() => { platformsP = null; });
   }
   return platformsP;
+}
+
+// --- Surrounding buildings (B03, D-8). Loaded once, after the zones and the first map paint. ---
+
+export type HeightSource = "recorded" | "levels" | "gob25d" | "estimate";
+
+/** Footprint index: one entry per building, built once after the load. Outer rings only. */
+export interface BuildingIndex {
+  ids: string[];
+  /** west, south, east, north per building, 4 numbers each. */
+  bbox: Float64Array;
+  rings: LngLatRing[][];
+}
+
+export interface BuildingSet {
+  geojson: GeoJSON.FeatureCollection;
+  total: number;
+  counts: Record<string, number>; // per height_source
+  estimated: number; // the "estimate" count; recorded, levels and gob25d count as measured (D-8)
+  fetched: string | null; // meta.fetched
+  release: string | null; // meta.release (Overture)
+  gobYear: string | null; // year of the Google Open Buildings 2.5D layer, from meta.height_sources.gob25d
+  source: string | null; // meta.source
+  index: BuildingIndex;
+}
+
+interface BuildingsMeta { source?: string; fetched?: string; release?: string; licence?: string; height_sources?: Record<string, string> }
+
+let buildingsP: Promise<BuildingSet> | null = null;
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** Footprints with height_m and height_source. Shared promise; a failed load can be retried. */
+export function loadBuildings(): Promise<BuildingSet> {
+  if (!buildingsP) {
+    buildingsP = getJson("buildings.geojson").then((fc) => {
+      const meta = ((fc as { meta?: BuildingsMeta }).meta ?? {}) as BuildingsMeta;
+      const counts: Record<string, number> = {};
+      const ids: string[] = [];
+      const rings: LngLatRing[][] = [];
+      const boxes: number[] = [];
+      for (const f of fc.features) {
+        const p = f.properties ?? {};
+        const src = String(p.height_source ?? "estimate");
+        counts[src] = (counts[src] ?? 0) + 1;
+        const g = f.geometry;
+        const polys = g?.type === "Polygon" ? [g.coordinates] : g?.type === "MultiPolygon" ? g.coordinates : [];
+        const outers = polys.filter((poly) => poly[0]?.length >= 3).map((poly) => openRing(poly[0]));
+        if (!outers.length || p.id == null) continue;
+        let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+        for (const r of outers) { const b = bboxOf(r); w = Math.min(w, b[0]); s = Math.min(s, b[1]); e = Math.max(e, b[2]); n = Math.max(n, b[3]); }
+        ids.push(String(p.id));
+        rings.push(outers);
+        boxes.push(w, s, e, n);
+      }
+      const gobText = meta.height_sources?.gob25d ?? meta.source ?? "";
+      const gobYear = gobText.match(/((?:19|20)\d\d)-\d\d-\d\d layer/)?.[1] ?? null;
+      return {
+        geojson: fc,
+        total: fc.features.length,
+        counts,
+        estimated: counts.estimate ?? 0,
+        fetched: str(meta.fetched),
+        release: str(meta.release),
+        gobYear,
+        source: str(meta.source),
+        index: { ids, bbox: Float64Array.from(boxes), rings },
+      };
+    });
+    buildingsP.catch(() => { buildingsP = null; });
+  }
+  return buildingsP;
 }

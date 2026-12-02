@@ -65,3 +65,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .env .k { color: var(--muted); }
 .env .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 .env .binding { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+.presets { display: flex; flex-direction: column; gap: 6px; }
+.btn.preset { text-align: left; width: 100%; padding: 7px 10px; }
+.btn.preset:hover { background: var(--accent-soft); border-color: var(--accent); }
+.legend .swatches { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.legend .swatches li { display: flex; align-items: center; gap: 8px; }
+.legend .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.2); flex: none; }
+.legend .credit { margin-top: 6px; font-size: 11px; color: var(--muted); }

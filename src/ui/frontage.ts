@@ -7,6 +7,9 @@ export const PARALLEL_DEG = 25; // "roughly parallel": angle between the edge an
 export const MAX_GAP_M = 30; // edge midpoint to the road boundary (centreline distance − ROW/2)
 export const PICKED_EDGE_M = 60; // a user-picked edge with no parallel road takes the nearest road within this
 
+/** A plot cannot take access from an expressway, so these classes are never a frontage road (roads.geojson has motorway and motorway_link). */
+export const NO_ACCESS_CLASSES = new Set(["motorway", "motorway_link", "trunk_link", "expressway"]);
+
 export interface FrontageMatch { edge: number; road: Road; gapM: number }
 
 type Pt = [number, number];
@@ -19,6 +22,7 @@ function nearbySegments(plot: Ring, roads: Road[], origin: LngLat, reach: number
   w -= reach; s -= reach; e += reach; n += reach;
   const out: Seg[] = [];
   for (const road of roads) {
+    if (NO_ACCESS_CLASSES.has(road.props.class)) continue;
     const [bw, bs] = toLocal(origin, [road.bbox[0], road.bbox[1]]);
     const [be, bn] = toLocal(origin, [road.bbox[2], road.bbox[3]]);
     if (bw > e || be < w || bs > n || bn < s) continue;
