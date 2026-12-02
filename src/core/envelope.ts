@@ -6,7 +6,7 @@
 import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, lowRiseTopM, minFloorHeightM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, MAX_ROW_M, lowRiseTopM, minFloorHeightM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
 import { zoneRules } from "./zones";
@@ -55,7 +55,7 @@ export interface RoadEdge { edge: number; rowM: number }
 /**
  * The plot's road edges for an `n`-edge plot: the main road (ctx.roadEdge, ctx.roadRowM) first, then the first
  * MAX_EXTRA_ROADS usable ctx.extraRoads. An extra entry is skipped if it is not an object, its edge is not an integer
- * in [0, n), it is the main road edge or an edge already listed, or its rowM is not a finite number ≥ 0. Never throws.
+ * in [0, n), it is the main road edge or an edge already listed, or its rowM is not a finite number in [0, MAX_ROW_M] (D-A09). Never throws.
  */
 export function roadEdges(ctx: SiteContext, n: number): RoadEdge[] {
   const out: RoadEdge[] = [{ edge: ctx.roadEdge, rowM: ctx.roadRowM }];
@@ -65,7 +65,7 @@ export function roadEdges(ctx: SiteContext, n: number): RoadEdge[] {
     if (!r || typeof r !== "object") continue;
     const { edge, rowM } = r as Partial<RoadEdge>;
     if (typeof edge !== "number" || !Number.isInteger(edge) || edge < 0 || edge >= n) continue;
-    if (typeof rowM !== "number" || !Number.isFinite(rowM) || rowM < 0) continue;
+    if (typeof rowM !== "number" || !Number.isFinite(rowM) || rowM < 0 || rowM > MAX_ROW_M) continue;
     if (out.some((o) => o.edge === edge)) continue;
     out.push({ edge, rowM });
   }
@@ -167,7 +167,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   if (!usablePlot(plot)) return emptyEnvelope(["input"]);
   const n = plot.length;
   if (!Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return emptyEnvelope(["input"]);
-  if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return emptyEnvelope(["input"]);
+  if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0 || ctx.roadRowM > MAX_ROW_M) return emptyEnvelope(["input"]);
   const f2f = ctx.floorToFloorM ?? (ctx.type === "office" ? 3.6 : 3.0);
   if (!Number.isFinite(f2f) || f2f <= 0) return emptyEnvelope(["input"]);
   const W = Math.max(0, ctx.roadRowM);
