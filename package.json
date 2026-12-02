@@ -9,7 +9,8 @@
     "test": "vitest run",
     "test:req": "mkdir -p test-results && (vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/oracle.xml; a=$?; playwright test -c playwright.req.config.ts; b=$?; exit $((a|b)))",
     "bake": "node scripts/bake/index.mjs",
-    "bake:check": "node scripts/bake/check.mjs"
+    "bake:check": "node scripts/bake/check.mjs",
+    "test:perf": "PERF=1 vitest run src/core"
   },
   "devDependencies": {
     "@duckdb/node-api": "^2.0.1-r.1",
