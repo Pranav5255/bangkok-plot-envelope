@@ -10,3 +10,5 @@ CLAUDE.md
 PROGRESS.md
 LEARNINGS.md
 tasks/
+.vercel
+.env*
