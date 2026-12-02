@@ -17,7 +17,7 @@ const COLOUR: ExpressionSpecification = ["match", ["get", "height_source"], "est
 const ABOVE = ["massing", "plot-vertex"];
 
 /**
- * Below this zoom the context buildings are not drawn (D-25). Zoomed out at pitch 60 all ~18,000 extrusions are in
+ * Below this zoom the context buildings are not drawn (D-27). Zoomed out at pitch 60 all ~18,000 extrusions are in
  * view at once (two passes each, opacity < 1) and the frame time grows with them, while a building is a few pixels
  * wide. Every demo view (preset framing at zoom ~18, the start view at 16) stays above it.
  */

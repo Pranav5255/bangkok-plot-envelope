@@ -576,7 +576,7 @@ export function boot() {
       const p = map.project(ll);
       return [p.x, p.y] as [number, number];
     },
-    /** Orbits the camera and returns frame-time stats in ms (R34, D-25). Optional: not part of the core contract. */
+    /** Orbits the camera and returns frame-time stats in ms (R34, D-27). Optional: not part of the core contract. */
     measureOrbit: (opts?: OrbitOptions) => measureOrbit(map, opts),
   };
   (window as unknown as { __app: typeof app }).__app = app;
