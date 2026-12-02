@@ -57,6 +57,7 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
 
 const ROAD_ACCENT = "#e0761b"; // frontage road and edge: warm accent, distinct from the plot blue
 const ENVELOPE_COLOUR = "#7b4fc9"; // allowed envelope: violet, distinct from zone, road and plot colours
+const DESIGN_COLOUR = "#d9480f"; // selected concept design: solid burnt orange, clearly apart from the translucent violet envelope
 const emptyFc = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
 /**
@@ -65,7 +66,7 @@ const emptyFc = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", f
  */
 export class SiteLayers {
   private data: Record<string, GeoJSON.FeatureCollection> = {
-    roads: emptyFc(), "road-frontage": emptyFc(), "plot-frontage-edge": emptyFc(), envelope: emptyFc(),
+    roads: emptyFc(), "road-frontage": emptyFc(), "plot-frontage-edge": emptyFc(), envelope: emptyFc(), design: emptyFc(),
   };
 
   constructor(private map: MlMap) {
@@ -102,6 +103,13 @@ export class SiteLayers {
           "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"],
         },
       });
+      if (!map.getLayer("design")) map.addLayer({
+        id: "design", type: "fill-extrusion", source: "design",
+        paint: {
+          "fill-extrusion-color": DESIGN_COLOUR, "fill-extrusion-opacity": 1,
+          "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"],
+        },
+      }, map.getLayer("plot-fill") ? "plot-fill" : undefined);
       return true;
     } catch {
       return false; // style mid-swap; "style.load" adds them once it lands
@@ -129,6 +137,17 @@ export class SiteLayers {
   /** One extruded feature per floor ring: base = z, top = z + floor-to-floor. Empty clears it. */
   setEnvelope(floors: { base: number; top: number; ring: LngLat[] }[]) {
     this.set("envelope", {
+      type: "FeatureCollection",
+      features: floors.map((f) => ({
+        type: "Feature", properties: { base: f.base, top: f.top },
+        geometry: { type: "Polygon", coordinates: [[...f.ring, f.ring[0]]] },
+      })),
+    });
+  }
+
+  /** The selected design: one solid extruded feature per floor ring (base = z, top = z + h). Empty clears it. */
+  setDesign(floors: { base: number; top: number; ring: LngLat[] }[]) {
+    this.set("design", {
       type: "FeatureCollection",
       features: floors.map((f) => ({
         type: "Feature", properties: { base: f.base, top: f.top },

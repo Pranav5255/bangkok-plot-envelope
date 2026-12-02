@@ -11,7 +11,7 @@ export const BUILDINGS_CREDIT = "© OpenStreetMap contributors, Overture Maps Fo
 const COLOUR: ExpressionSpecification = ["match", ["get", "height_source"], "estimate", ESTIMATED_COLOUR, MEASURED_COLOUR];
 
 /** Our layers the buildings must sit under, bottom first. */
-const ABOVE = ["roads", "road-frontage", "plot-frontage-edge", "plot-fill", "plot-line", "plot-vertex", "envelope"];
+const ABOVE = ["roads", "road-frontage", "plot-frontage-edge", "plot-fill", "plot-line", "plot-vertex", "envelope", "design"];
 
 export class BuildingLayer {
   private data: BuildingSet | null = null;
