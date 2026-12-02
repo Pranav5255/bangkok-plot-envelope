@@ -89,12 +89,12 @@ export class RulesSection {
     for (const [title, key] of groups) {
       const rs = v.rules.filter((r) => r.affects === key);
       if (rs.length === 0) continue;
-      this.list.append(h("h3", { class: "rgroup" }, title), ...rs.map((r) => this.row(r, key, off, v.highlightRule ?? null)));
+      this.list.append(h("h3", { class: "rgroup" }, title), ...rs.map((r) => this.row(r, key, off, v.highlightRule ?? null, !!v.effectsPending)));
     }
     if (focusedId) this.list.querySelector<HTMLElement>(`[data-testid="${focusedId}"]`)?.focus();
   }
 
-  private row(r: PanelView["rules"][number], key: "envelope" | "check", off: string[], highlight: string | null) {
+  private row(r: PanelView["rules"][number], key: "envelope" | "check", off: string[], highlight: string | null, pending: boolean) {
     const toggleable = key === "envelope" && TOGGLE_IDS.includes(r.id);
     const isOff = toggleable && (off.includes(r.id) || r.enabled === false);
     const cls = ["rule", isOff ? "off" : "", highlight === r.id ? "highlight" : ""].filter(Boolean).join(" ");
@@ -108,6 +108,8 @@ export class RulesSection {
       const [lead, env] = effectText(r.offEffect, isOff);
       row.append(h("div", { class: "reffect", "data-testid": `rule-effect-${r.id}` }, lead),
         h("div", { class: "reffect muted", "data-testid": `rule-envelope-effect-${r.id}` }, env));
+    } else if (toggleable && pending) {
+      row.append(h("div", { class: "reffect muted", "data-testid": `rule-effect-${r.id}` }, "Effect of switching it off: calculating…"));
     }
     if (key === "envelope") {
       if (toggleable) {

@@ -1,6 +1,6 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  applicableRules, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  listRules, ruleOffEffects, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Check, type Design, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
@@ -10,6 +10,7 @@ import {
 } from "./data";
 import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
+import { OffEffectsScheduler, withEffects } from "./offeffects";
 import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
 import { BINDING, Panel, YieldPanel, roadLabel, type BuildingsView, type RoadView } from "./panel";
@@ -50,6 +51,7 @@ interface State {
   roadNote: string | null;
   station: { name: string; distanceM: number } | null;
   rules: Rule[];
+  effectsPending: boolean; // per-rule off-effects are computed after the update (D-25)
   rulesNote: string | null;
   disabledRules: string[];
   highlightRule: string | null;
@@ -110,7 +112,7 @@ export function boot() {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
-    rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
+    rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
     assumptions: { efficiencyPct: Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100, avgUnitM2: DEFAULT_ASSUMPTIONS.avgUnitM2 },
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
@@ -118,6 +120,7 @@ export function boot() {
   let buildingLayer: BuildingLayer | null = null;
   let roadError: string | null = null;
   let layers: SiteLayers | null = null;
+  const effects = new OffEffectsScheduler(ruleOffEffects);
 
   function roadView(): RoadView | null {
     const plot = s.ctx?.plot;
@@ -185,6 +188,7 @@ export function boot() {
     road: roadView(),
     envelope: s.envelope,
     rules: s.rules,
+    effectsPending: s.effectsPending,
     rulesNote: s.rulesNote,
     disabledRules: s.disabledRules,
     highlightRule: s.highlightRule,
@@ -355,7 +359,7 @@ export function boot() {
         if (ctx.roadEdge != null && Number.isInteger(ctx.roadEdge) && ctx.roadEdge >= 0 && ctx.roadEdge < n
           && row != null && Number.isFinite(row) && row > 0 && ctx.zoneCode) {
           try {
-            s.rules = applicableRules(ctx as SiteContext);
+            s.rules = listRules(ctx as SiteContext);
           } catch (err) {
             s.rules = [];
             s.rulesNote = `Rules could not be listed: ${err instanceof Error ? err.message : String(err)}`;
@@ -369,6 +373,18 @@ export function boot() {
             s.envelopeNote = /not implemented/.test(msg)
               ? "Allowed envelope: not available yet (core pending)"
               : `Allowed envelope could not be computed: ${msg}`;
+          }
+          // Off-effects of the switchable rules run after this update (D-25): memo hit → now, else deferred.
+          if (s.rules.some((r) => TOGGLEABLE_RULES.includes(r.id as never))) {
+            const c = ctx as SiteContext;
+            const hit = effects.request(c, s.envelope ?? undefined, (fx) => {
+              if (s.ctx !== ctx) return;
+              s.rules = withEffects(s.rules, fx);
+              s.effectsPending = false;
+              render();
+            });
+            if (hit) s.rules = withEffects(s.rules, hit);
+            else s.effectsPending = true;
           }
         } else {
           s.rulesNote = "The plot is valid, but the road is missing: pick the edge that faces the road and type its right-of-way";

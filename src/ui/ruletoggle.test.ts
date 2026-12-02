@@ -93,3 +93,12 @@ test("a rule that costs floor area says how much", () => {
   sec.render(view([rule("height-plane", { offEffect: { allowedM2: 36, envelopeM2: 36, limitedBy: null } })]));
   expect(q(root(sec), "rule-effect-height-plane")!.textContent).toBe("Costs 36 m² of allowed floor area");
 });
+
+test("while the off-effects are pending, switchable rows say calculating… and show no number", () => {
+  const sec = new RulesSection();
+  const v = view([rule("height-plane"), rule("far")]);
+  sec.render({ ...v, effectsPending: true });
+  expect(q(root(sec), "rule-effect-height-plane")!.textContent).toContain("calculating…");
+  expect(q(root(sec), "rule-height-plane")!.textContent).not.toMatch(/m²/);
+  expect(q(root(sec), "rule-effect-far")).toBeNull();
+});
