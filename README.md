@@ -63,6 +63,7 @@ Not modelled:
 See DECISIONS.md.
 
 - Print report: one A4 page for a client (plot, zone, sourced rules, envelope, both designs with PASS/FAIL/FLAG, reconciliation).
+- Yield assumptions: editable efficiency and average unit size give sellable area and units per design, labelled as assumptions.
 
 ## Share links
 

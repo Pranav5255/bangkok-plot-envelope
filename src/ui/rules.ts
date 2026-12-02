@@ -42,7 +42,7 @@ const LIMIT_NAME: Record<string, string> = {
 const signed = (n: number) => `${n > 0 ? "+" : "−"}${m2.format(Math.abs(n))} m²`;
 
 /**
- * Effect text for a switchable envelope rule (D-22): the change in ALLOWED floor area first (what a developer can
+ * Effect text for a switchable envelope rule (D-24): the change in ALLOWED floor area first (what a developer can
  * build: min of FAR × plot, envelope floor area and the caps), then the change in the geometric envelope. Both are
  * "rule off − rule on", so a rule whose removal loses floor area reads as a loss, never as "+0 gained".
  */

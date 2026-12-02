@@ -21,7 +21,7 @@ function withRule(ctx: SiteContext, id: string, on: boolean): SiteContext {
 }
 
 /**
- * Rule.gfaEffectM2 (kept for CONTRACT compatibility; the UI reads offEffect, D-22): allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
+ * Rule.gfaEffectM2 (kept for CONTRACT compatibility; the UI reads offEffect, D-24): allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
  * ≥ 0. When the allowed GFA does not move (another cap, usually FAR, binds both ways), it is the envelope floor area
  * the rule takes away instead. For `height-plane` that is counted only up to the plane-on envelope's top level,
  * because with the plane off the column's height is a drawing cut, not a rule (envelope.ts PlaneOff).
@@ -36,7 +36,7 @@ function gfaEffect(id: string, on: Envelope, off: Envelope): number {
 }
 
 /**
- * Rule.offEffect (D-22): what switching rule `id` off does, from the rule-on envelope `on` to the rule-off `off`.
+ * Rule.offEffect (D-24): what switching rule `id` off does, from the rule-on envelope `on` to the rule-off `off`.
  * Both numbers are signed (off − on). The envelope number for `height-plane` counts the plane-off floors only up to
  * the plane-on top level, because above it the plane-off column is a drawing cut, not a rule (envelope.ts PlaneOff).
  * When the allowed GFA does not move, limitedBy names the limit that binds instead (from the rule-on envelope).

@@ -1,4 +1,4 @@
-// AUDIT-4 critical 3 (D-22): a rule's effect is reported on ALLOWED GFA (min of FAR × plot, envelope GFA, caps),
+// AUDIT-4 critical 3 (D-24): a rule's effect is reported on ALLOWED GFA (min of FAR × plot, envelope GFA, caps),
 // signed, with the geometric envelope's change as a separate number. Probe plots: zone พ.3-33, plan 2556, condo.
 import { expect, test } from "vitest";
 import * as c from "./index";
