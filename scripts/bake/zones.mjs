@@ -2,7 +2,7 @@
 // 2556 plan (in force): GI_Platform/BMAGI_Planing/MapServer/1.
 // Draft 4th revision (90-day display 2026-08-18): Plan4BKK/<draft>/MapServer/7.
 // Zone code comes from the polygon; FAR/OSR are kept only as gis_far/gis_osr for audit (D-5).
-import { BOXES, fetchJson, writeGeoJSON, today, thaiToArabic, roundCoords } from "./common.mjs";
+import { ZONE_BOXES as BOXES, fetchJson, writeGeoJSON, today, thaiToArabic, roundCoords } from "./common.mjs";
 
 const BASE = "https://cpudgiapp.bangkok.go.th/arcgis/rest/services";
 export const LAYER_2556 = `${BASE}/GI_Platform/BMAGI_Planing/MapServer/1`;
