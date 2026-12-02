@@ -1,5 +1,6 @@
 // Concept designs cut from the envelope (CONTRACT generateDesigns). Two strategies:
-//   slab  "Full-plate slab": the largest ground plate the open-space rules allow, stacked until the allowed GFA;
+//   slab  "Full-plate slab": the largest ground plate the open-space rules allow (and no larger than the allowed GFA,
+//         so a size-tier cap still leaves a design), stacked until the allowed GFA;
 //   tower "Slender tower":   about half that plate, so it climbs higher for the same floor area and frees ground.
 // Each floor n is (plate ∩ envelope floor n), so every floor inherits the envelope's setbacks and height plane.
 // A design is only returned if it passes every check in checks.ts (EIA is a flag, not a failure).
@@ -68,7 +69,13 @@ export function generateDesigns(ctx: SiteContext, env: Envelope): Design[] {
     return plotM2 - a >= Math.max(openSpaceRequired(ctx.type, plotM2, a).requiredM2, osrMin);
   };
   const hi = Math.sqrt(env.floors[0].area) + 1;
-  const slabT = searchInset(0, hi, openOk);
+  const openT = searchInset(0, hi, openOk);
+  if (openT === null) return [];
+  // A size tier (condo-tier, office-tier) or the 9,999 m² cap can allow less GFA than one open-space plate holds.
+  // Stacking never splits a floor, so a plate above maxGfaM2 would give no floor at all: shrink it to fit one.
+  // The small margin absorbs clipper's integer rounding in the plate ∩ envelope-floor intersection.
+  const gfaCap = env.maxGfaM2 * (1 - 1e-6) - 0.01;
+  const slabT = multiArea(plateAt(openT)) <= gfaCap ? openT : searchInset(openT, hi, (t) => multiArea(plateAt(t)) <= gfaCap);
   if (slabT === null) return [];
   const slabPlate = plateAt(slabT);
   const slabA = multiArea(slabPlate);
@@ -105,7 +112,9 @@ export function generateDesigns(ctx: SiteContext, env: Envelope): Design[] {
     // 4. Guard: every check except the EIA flag must pass; drop the top floor until it does.
     while (floors.length) {
       const d = finish(id, name, floors);
-      if (checkDesign(ctx, d).every((c) => c.id === "eia" || c.pass !== false)) return d;
+      const checks = checkDesign(ctx, d);
+      // An empty checklist means the inputs could not be checked: never treat that as a pass.
+      if (checks.length > 0 && checks.every((c) => c.id === "eia" || c.pass !== false)) return d;
       floors.pop();
     }
     return null;

@@ -205,3 +205,24 @@ test("checks: parking follows BKK ข้อ 84: 1 per 120 m² for a large buildi
   expect(c.parkingRequired("condo", 1_500, 9, 40, 35)).toBe(0); // not large, small units
   expect(c.parkingRequired("office", 6_048, 10.8, 0, 35)).toBe(101);
 });
+
+test("designs: a size-tier cap smaller than one plate still gives two designs that fit (condo and office tiers)", () => {
+  const sq = (w: number, h: number): c.Ring => [[0, 0], [w, 0], [w, h], [0, h]];
+  const cases: [c.Ring, c.BuildingType, string][] = [
+    [sq(150, 150), "condo", "condo-tier"], [sq(100, 80), "condo", "condo-tier"], [sq(150, 150), "office", "office-tier"],
+  ];
+  for (const [plot, type, tierId] of cases) {
+    const k = ctx({ plot, type, roadRowM: 12, stationDistanceM: 2000, floorToFloorM: undefined });
+    const env = c.computeEnvelope(k);
+    expect(env.binding).toContain(tierId);
+    expect(env.maxGfaM2).toBe(5000);
+    const ds = c.generateDesigns(k, env);
+    expect(ds.length, `${type} ${plot[2]}`).toBeGreaterThanOrEqual(2);
+    expect(new Set(ds.map((d) => d.id)).size).toBe(ds.length);
+    for (const d of ds) {
+      expect(d.gfa).toBeLessThanOrEqual(env.maxGfaM2);
+      expect(d.gfa).toBeGreaterThan(0.4 * env.maxGfaM2); // the cap is used, not a token sliver
+      for (const x of c.checkDesign(k, d)) if (x.id !== "eia") expect(x.pass, `${type} ${d.id} ${x.id}`).toBe(true);
+    }
+  }
+});
