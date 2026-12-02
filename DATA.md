@@ -11,15 +11,15 @@ Baked 2026-12-02 (UTC date; this is the `meta.fetched` value in every file). Eve
 | Phrom Phong (ย.10) | 13.7304, 100.5698 (BTS Phrom Phong) | 1.5 km square | 100.56286–100.57674 / 13.72362–13.73718 |
 | Phaya Thai (พ.3-16), **zones only** | 13.7583, 100.5329 | 0.6 km square | 100.53013–100.53567 / 13.75559–13.76101 |
 
-The Phaya Thai box exists for the R50 data-conflict test (D-5). The 2556 GIS gives พ.3-16 `gis_far` 8 and `gis_osr` 4, and the gazette table gives different numbers, so the UI needs a real site where the two disagree. The box holds both พ.3-16 polygons (OBJECTID 214 and 234 in `BMAGI_Planing/MapServer/1`) and the `p316_sq30` fixture plot. It is baked into `zones-2556.geojson` and `zones-draft.geojson` only (`ZONE_BOXES` in `scripts/bake/common.mjs`). Buildings, roads and platforms are not baked there, so 3D context and road data are absent at this site.
+The Phaya Thai box exists for the R50 data-conflict test (D-5). The 2556 GIS gives พ.3-16 `gis_far` 8 and `gis_osr` 4, and the gazette table gives different numbers, so the UI needs a real site where the two disagree. The box holds both พ.3-16 polygons (OBJECTID 214 and 234 in `BMAGI_Planing/MapServer/1`) and the `p316_sq30` fixture plot. It is baked into `zones-2556.geojson` and `zones-draft.geojson` only (`ZONE_BOXES` in `scripts/bake/common.mjs`). Roads and platforms are also baked there (D04); buildings are not, so 3D context is absent at this site.
 
 ## Files
 | File | Source | Licence | Features | Size |
 |---|---|---|---|---|
 | `zones-2556.geojson` | BMA GIS `GI_Platform/BMAGI_Planing/MapServer/1` (2556 plan, in force), every polygon that intersects a box | BMA open GIS service. No licence is stated; attribution to กรุงเทพมหานคร | 27 (20 in the two original boxes, 7 added by Phaya Thai) | 0.11 MB |
 | `zones-draft.geojson` | BMA GIS `Plan4BKK/ร่างผังเมืองรวมกรุงเทพมหานคร_ปิดประกาศ90วัน_20260818/MapServer/7` (draft 4th revision, not in force) | as above | 73 (64 in the two original boxes, 9 added by Phaya Thai; `code` null: roads, water, planned roads, FAR 0) | 0.66 MB |
-| `roads.geojson` | OSM through Overpass (`maps.mail.ru` mirror, OSM base 2026-12-02T19:01Z). ROW from the BMA road registry `ROAD/ROAD_BMA/MapServer/0,1,2` | Geometry and tags: ODbL 1.0 © OpenStreetMap contributors. ROW values: BMA (as above) | 1,404 | 0.60 MB |
-| `platforms.geojson` | OSM through Overpass: `railway=platform` ways and `railway=station` nodes | ODbL 1.0 © OpenStreetMap contributors | 8 platforms + 4 stations (On Nut E9, Phra Khanong E8, Bang Chak E10, Phrom Phong E5) | 0.004 MB |
+| `roads.geojson` | OSM through Overpass (`maps.mail.ru` mirror, OSM base 2026-12-02T19:01Z). ROW from the BMA road registry `ROAD/ROAD_BMA/MapServer/0,1,2` | Geometry and tags: ODbL 1.0 © OpenStreetMap contributors. ROW values: BMA (as above) | 1,531 (1,404 + 127 Phaya Thai) | 0.64 MB |
+| `platforms.geojson` | OSM through Overpass: `railway=platform` ways and `railway=station` nodes | ODbL 1.0 © OpenStreetMap contributors | 13 platforms + 6 stations (On Nut E9, Phra Khanong E8, Bang Chak E10, Phrom Phong E5, plus Phaya Thai BTS and ARL: 5 platforms + 2 stations) | 0.01 MB |
 | `buildings.geojson` | Footprints: Overture Maps buildings, release 2026-11-18.0, read with DuckDB from the S3 GeoParquet. Heights: OSM through Overture, then Google Open Buildings 2.5D Temporal v1 (2023 layer) | Footprints: ODbL 1.0 for OSM-derived features; CDLA-Permissive 2.0 for the others. © OpenStreetMap contributors, Overture Maps Foundation. `gob25d` heights: CC BY 4.0 or ODbL 1.0, © Google | 17,999 | 6.61 MB |
 
 Total: 7.84 MB, as GeoJSON (under the 15 MB limit, so no PMTiles).
@@ -33,12 +33,14 @@ Total: 7.84 MB, as GeoJSON (under the 15 MB limit, so no PMTiles).
 ## Roads and right-of-way (D-3)
 Only vehicle classes are kept: motorway to residential, plus living_street, service and the link roads. Parking aisles, driveways and roads tagged `access=private|no` are dropped.
 
-`row_source` counts (1,404 ways):
+`row_source` counts (1,531 ways: 1,404 in the On Nut and Phrom Phong boxes, 127 in the Phaya Thai box):
 | row_source | Ways | Share |
 |---|---|---|
-| `bma` | 193 | 13.7% |
-| `osm_lanes` (lanes × 3.5 m) | 55 | 3.9% |
-| `class_default` | 1,156 | 82.3% |
+| `bma` | 231 | 15.1% |
+| `osm_lanes` (lanes × 3.5 m) | 61 | 4.0% |
+| `class_default` | 1,239 | 80.9% |
+
+Phaya Thai box alone (127 ways): `bma` 38 (29.9%), `osm_lanes` 6 (4.7%), `class_default` 83 (65.4%). It is added with `BAKE_BOX=phayathai npm run bake -- roads`, which fetches only that box and appends to the existing files, so the On Nut and Phrom Phong features stay as they were (a full re-run re-reads OSM and would drift). Nearest public road to the `p316_sq30` plot: ถนนศรีอยุธยา (Si Ayutthaya Road), secondary, row_m 30.6, `row_source` bma, about 3.5 m from the plot edge. Two Si Ayutthaya registry records do not chain by ROAD_START/ROAD_END and were left unsplit.
 
 - **BMA join.** A way gets a registry value when a name key matches and the registry record lies within 150 m of the way. Name keys are Thai digits converted, the ถนน/ซอย prefix removed, and any name in brackets treated as an alias.
 - **Class defaults** (metres): motorway/trunk 40, primary 30, secondary 20, tertiary 16, residential/unclassified 8, service/living_street 6, links 8–10. These are rough Bangkok values, not measurements. Most class_default ways are `service` and unnamed sois. The table is also in `roads.geojson` `meta.class_default_row_m`.
