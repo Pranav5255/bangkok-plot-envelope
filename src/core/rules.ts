@@ -27,6 +27,9 @@ export function isLargeBuilding(b: { heightM: number; floorAreaM2: number }): bo
  *   - buildings > 2 storeys or > 8 m (BKK ข้อ 50 adds large buildings):
  *       W < 10: ≥ 6 m from the centreline → 6 − W/2;  10 ≤ W ≤ 20: W/10;  W > 20: 2 m.
  *   - BKK ข้อ 50 exempts houses ≤ 3 storeys or ≤ 10 m, with area ≤ 1,000 m², from that second tier.
+ *     MR55 ข้อ 41 itself has no house exemption (brief/research/sources/mr55.txt:361-370, quoted in
+ *     building_control.md:126-130); the exemption is BKK's (building_control.md:259), so it applies only through
+ *     `isHouse`, and never to the condo, office or low-rise blocks this tool designs (all pass isHouse: false).
  * Centreline distances become max(0, c − W/2).
  */
 export function roadSetbackM(rowM: number, b: BuildingSize): number {

@@ -3,7 +3,7 @@
 // Sources: MR55 ข้อ 41 road setback, ข้อ 44 height plane, ข้อ 50 side setback; MR33 ข้อ 1 (high-rise ≥ 23 m),
 // ข้อ 2 gate, ข้อ 4 6 m all round, ข้อ 5 FAR ≤ 10; G56 FAR (zone clause) and ข้อ 19(9)/20(9) condo tier.
 
-import { plotArea, pointSegDist } from "./geometry";
+import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
   condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
@@ -70,11 +70,12 @@ function slice(ctx: SiteContext, s: Scheme, f2f: number, planeOff: PlaneOff | nu
   const dist = plot.map((_, i) => (i === ctx.roadEdge ? s.road : s.side));
   // Base footprint with the fixed setbacks; each level then only removes a wider road-edge buffer, and the
   // levels shrink monotonically, so level n+1 = level n − buffer(road edge, d_{n+1}).
-  let current = subtract(plotPaths(plot), edgeBuffers(plot, dist));
+  // The plot passed validatePlot (computeEnvelope), so redundant discs may be skipped (offset.ts discRedundant).
+  let current = subtract(plotPaths(plot), edgeBuffers(plot, dist, true));
   const roadOnly = (d: number) => {
     const ds = new Array(n).fill(0);
     ds[ctx.roadEdge] = d;
-    return edgeBuffers(plot, ds);
+    return edgeBuffers(plot, ds, true);
   };
   const floors: EnvelopeFloor[] = [];
   let planeCut = false;
@@ -120,6 +121,9 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   if (!Array.isArray(plot) || plot.length < 3 || !plot.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))) {
     return emptyEnvelope(["input"]);
   }
+  // A plot validatePlot rejects (self-intersecting, a spike, < 3 distinct corners, under 20 m²) or one beyond
+  // MAX_COORD_M gets no envelope (R29): a bow-tie used to give one, and 1e12 m coordinates made Clipper throw.
+  if (!usablePlot(plot)) return emptyEnvelope(["input"]);
   const n = plot.length;
   if (!Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return emptyEnvelope(["input"]);
   if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return emptyEnvelope(["input"]);

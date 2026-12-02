@@ -138,6 +138,30 @@ export function validatePlot(plot: Ring): { ok: true } | { ok: false; reason: st
   return { ok: true };
 }
 
+/**
+ * Largest plot coordinate the pipeline accepts, metres from the local origin. Clipper's integer range on the 0.1 µm
+ * grid (offset.ts) is about ±4.5e8 m and it fails beyond that; a real plot sits a few metres from its own centroid,
+ * and 1e8 m is already more than twice the Earth's circumference.
+ */
+export const MAX_COORD_M = 1e8;
+
+const usableCache = new WeakMap<object, { key: string; ok: boolean }>();
+
+/**
+ * True when computeEnvelope, generateDesigns and checkDesign may work on `plot`: validatePlot passes and every
+ * coordinate is within MAX_COORD_M. Cached per ring (and re-checked if its coordinates change), because the design
+ * generator checks the same plot many times and validatePlot is O(n²).
+ */
+export function usablePlot(plot: Ring): boolean {
+  if (!Array.isArray(plot)) return false;
+  const key = plot.map((p) => (Array.isArray(p) ? `${p[0]},${p[1]}` : "x")).join(";");
+  const hit = usableCache.get(plot);
+  if (hit && hit.key === key) return hit.ok;
+  const ok = validatePlot(plot).ok && plot.every((p) => Math.abs(p[0]) <= MAX_COORD_M && Math.abs(p[1]) <= MAX_COORD_M);
+  usableCache.set(plot, { key, ok });
+  return ok;
+}
+
 function ringDistance(a: Ring, b: Ring): number {
   if (a.length >= 3 && b.some((p) => pointInRing(p, a))) return 0;
   if (b.length >= 3 && a.some((p) => pointInRing(p, b))) return 0;
