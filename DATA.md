@@ -129,7 +129,7 @@ Floor counts come from public condo listings (one link per row; a second listing
 What this shows:
 - **Towers up to ~30 floors (≤ 100 m): GOB agrees within about 6 m** (Ideo Verve +3.5 m, Q House +5.5 m).
 - **Towers above 100 m: GOB reads 19–46 m low** because of the 100 m ceiling. Five of these six towers have OSM `building:levels`, so the baked height is still right. The Base Park West outline has no levels (its `building:part` has 39, but the bake reads only Overture `building`, not `building_part`). It is baked from GOB at 88 m, against about 117 m expected: the one clear miss. It is not flagged `gob_capped`, because its p90 sits below 95 m (the tower is leaning in the image).
-- **Aspire Onnut Station** (37 floors, finished in 2025, 200 m from BTS On Nut) has **no footprint** in Overture 2026-11-18 or in OSM, so it is absent from the 3D context. GOB 2023 predates it too. No source in this bake fixes that. The gap is next to the station, so a reviewer may notice it.
+- **Aspire Onnut Station** (37 floors, finished in 2025, about 280 m from BTS On Nut) has **no footprint** in Overture 2026-11-18 or in OSM. The site holds only low ML/OSM footprints from before construction, baked at 7–10 m, so the tower is absent from the 3D context. GOB 2023 predates it too. No source in this bake fixes that. The gap is next to the station, so a reviewer may notice it.
 
 ### Limits (read before trusting a height)
 - **100 m ceiling.** GOB heights stop at 100 m. 41 buildings have an OSM height above 100 m. GOB reads them at 69–98 m, which is 6–127 m too low. Those 41 keep their OSM value, because OSM comes first in the order. Only 2 buildings take a clipped GOB value as their height (`gob_capped: true`).
