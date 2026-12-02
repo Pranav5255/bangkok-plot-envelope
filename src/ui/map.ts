@@ -5,6 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre finds its worker next to its own module; once bundled it is not there, so point at the emitted file.
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { LngLat } from "./data";
+import { MassingLayer, type HeightPlane, type Slab } from "./massing3d";
 
 setWorkerUrl(workerUrl);
 
@@ -53,11 +54,9 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
   return { map, loaded };
 }
 
-// --- Site layers (B02): roads, the frontage road and edge, and the 3D envelope. ---
+// --- Site layers (B02): roads, the frontage road and edge, and the 3D envelope and design (three.js, D-22). ---
 
 const ROAD_ACCENT = "#e0761b"; // frontage road and edge: warm accent, distinct from the plot blue
-const ENVELOPE_COLOUR = "#7b4fc9"; // allowed envelope: violet, distinct from zone, road and plot colours
-const DESIGN_COLOUR = "#d9480f"; // selected concept design: solid burnt orange, clearly apart from the translucent violet envelope
 const emptyFc = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
 
 /**
@@ -66,10 +65,13 @@ const emptyFc = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", f
  */
 export class SiteLayers {
   private data: Record<string, GeoJSON.FeatureCollection> = {
-    roads: emptyFc(), "road-frontage": emptyFc(), "plot-frontage-edge": emptyFc(), envelope: emptyFc(), design: emptyFc(),
+    roads: emptyFc(), "road-frontage": emptyFc(), "plot-frontage-edge": emptyFc(),
   };
+  /** The envelope and the selected design: one three.js custom layer, not fill-extrusion (D-23). */
+  private massing: MassingLayer;
 
   constructor(private map: MlMap) {
+    this.massing = new MassingLayer(map);
     this.ensure();
     map.on("style.load", () => this.ensure());
   }
@@ -96,24 +98,24 @@ export class SiteLayers {
         layout: { "line-cap": "round" },
         paint: { "line-color": ROAD_ACCENT, "line-width": 7 },
       }, before);
-      if (!map.getLayer("envelope")) map.addLayer({
-        id: "envelope", type: "fill-extrusion", source: "envelope",
-        paint: {
-          "fill-extrusion-color": ENVELOPE_COLOUR, "fill-extrusion-opacity": 0.45,
-          "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"],
-        },
-      });
-      if (!map.getLayer("design")) map.addLayer({
-        id: "design", type: "fill-extrusion", source: "design",
-        paint: {
-          "fill-extrusion-color": DESIGN_COLOUR, "fill-extrusion-opacity": 1,
-          "fill-extrusion-base": ["get", "base"], "fill-extrusion-height": ["get", "top"],
-        },
-      }, map.getLayer("plot-fill") ? "plot-fill" : undefined);
+      if (!map.getLayer(this.massing.id)) map.addLayer(this.massing);
+      this.placeMassing();
       return true;
     } catch {
       return false; // style mid-swap; "style.load" adds them once it lands
     }
+  }
+
+  /**
+   * Layer order, bottom up: roads and frontage, plot fill and outline, context buildings, massing, plot vertices.
+   * Flat layers ignore depth, so they go under every 3D layer; the vertices stay on top so they can be dragged.
+   * Called again once the plot layers exist (they are added after this class) and after a style swap.
+   */
+  placeMassing() {
+    const map = this.map;
+    try {
+      if (map.getLayer(this.massing.id) && map.getLayer("plot-vertex")) map.moveLayer(this.massing.id, "plot-vertex");
+    } catch { /* style mid-swap */ }
   }
 
   private set(id: string, fc: GeoJSON.FeatureCollection) {
@@ -134,25 +136,9 @@ export class SiteLayers {
     });
   }
 
-  /** One extruded feature per floor ring: base = z, top = z + floor-to-floor. Empty clears it. */
-  setEnvelope(floors: { base: number; top: number; ring: LngLat[] }[]) {
-    this.set("envelope", {
-      type: "FeatureCollection",
-      features: floors.map((f) => ({
-        type: "Feature", properties: { base: f.base, top: f.top },
-        geometry: { type: "Polygon", coordinates: [[...f.ring, f.ring[0]]] },
-      })),
-    });
-  }
+  /** Envelope levels in local metres around `origin` (the plot centroid) and their height plane; [] clears it. */
+  setEnvelope(origin: LngLat | null, floors: Slab[], plane: HeightPlane | null = null) { this.massing.setEnvelope(origin, floors, plane); }
 
-  /** The selected design: one solid extruded feature per floor ring (base = z, top = z + h). Empty clears it. */
-  setDesign(floors: { base: number; top: number; ring: LngLat[] }[]) {
-    this.set("design", {
-      type: "FeatureCollection",
-      features: floors.map((f) => ({
-        type: "Feature", properties: { base: f.base, top: f.top },
-        geometry: { type: "Polygon", coordinates: [[...f.ring, f.ring[0]]] },
-      })),
-    });
-  }
+  /** The selected design's levels in local metres around `origin`; [] clears it. */
+  setDesign(origin: LngLat | null, floors: Slab[]) { this.massing.setDesign(origin, floors); }
 }
