@@ -77,8 +77,8 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Not modelled: summed parking for mixed uses, the EIA's "usable area" (we use GFA, which is larger, so the flag errs early; a private office is flagged under ลำดับ 27 only when high-rise or extra-large, not by the residential 80-unit / 4,000 m² rule), and condo or office size clauses in zones other than 2556 พ.2/พ.3 (the checklist flags those for a manual look).
 
 ## D-15: URL state
-- The query holds the ring at 7 decimals (about 1 cm), the road edge and width only when the user set them, the building type and the plan: `/?p=lng,lat;…&e=0&w=20&t=office&plan=2556`.
-- It is written with `replaceState` after each change (on drag end, not per drag frame), so the back button leaves the tool instead of stepping through every drag.
+- State lives only in a share link's fragment, `#s=<base64url token>` (see the second D-13). The token is a version byte (1) plus JSON: the ring as integers in 1e-7 degrees (about 1 cm; first vertex absolute, later ones deltas), the road edge and width only when the user set them, the building type and the plan.
+- The address bar is never written while editing. On load the app reads `#s=` (or a legacy `?p=lng,lat;…&e=&w=&t=&plan=` query, read-only so old links still open), applies it, then `replaceState`s the address to the bare path.
 - Bad or hostile values are dropped one by one, never trusted: numbers go through `Number()`, the plot is ignored if any coordinate is not finite or outside lon 90–110 / lat 0–25 or it has more than 200 corners, the type and plan come from allow-lists, the width must be finite and > 0, the edge an integer in range. The rest of the URL still loads, and no value is ever put into HTML.
 - Rejected: a hash route or `/plot/<id>` deep links. Those need a server rewrite, and plain queries work on Vercel static hosting as is.
 
@@ -92,6 +92,7 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 ## D-13: No coordinates in the address bar; share links carry an opaque token
 - The candidate decided this on 3 Dec 2026, after seeing raw lon/lat in the URL.
 - Chosen: the address bar stays clean while you edit. "Copy share link" builds a link whose state is a compact token in the URL fragment (`#s=…`), so it is never sent to the server and is not readable as coordinates.
+- Built: `src/ui/urlstate.ts` encodes `#s=` + base64url (no padding) of a version byte and a JSON payload with integer-offset vertices; `decode` never throws and drops each bad field alone, a garbage or truncated token gives the empty state. The legacy `?p=` query is still read on load, never written. After a load the address bar is reset to `location.pathname` with `history.replaceState`. The panel's "Copy share link" button (`share-button`, disabled until a plot exists) fills a read-only box (`share-link`) and tries the clipboard, silently falling back to select-and-copy.
 - Limit, stated plainly: the token hides the plot but does not encrypt it, so anyone can decode it. Fully private links would need short IDs stored on a server, which we did not build.
 
 ## D-16: Three envelope rules can be switched off to show what each costs; the zone limits cannot
