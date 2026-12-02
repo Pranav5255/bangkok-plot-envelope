@@ -1,0 +1,87 @@
+// The rules that apply to a plot (CONTRACT applicableRules, fixed ids). Values are numbers for this plot.
+// affects: "envelope" = the rule shapes the 3D envelope or its allowed GFA; "check" = it is checked per design.
+
+import { minFloorHeightM } from "./checks";
+import { plotArea } from "./geometry";
+import {
+  condoTier, condoTierStatus, HIGH_RISE_M, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+} from "./rules";
+import { SRC, zoneSource } from "./sources";
+import type { Rule, SiteContext } from "./types";
+import { zoneRules } from "./zones";
+
+const fmt = (x: number) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : "no limit");
+
+/** CONTRACT applicableRules. Unknown zone or unusable inputs → [] (never throws). */
+export function applicableRules(ctx: SiteContext): Rule[] {
+  const r = zoneRules(ctx.plan, ctx.zoneCode);
+  if (!r) return [];
+  if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return [];
+  const W = ctx.roadRowM;
+  const residential = ctx.type !== "office";
+  const zs = zoneSource(ctx.plan, r.zone);
+  const plotM2 = Array.isArray(ctx.plot) && ctx.plot.length >= 3 ? plotArea(ctx.plot) : 0;
+  const n = ctx.plot?.length ?? 0;
+  const frontageM = n >= 3 && Number.isInteger(ctx.roadEdge) && ctx.roadEdge >= 0 && ctx.roadEdge < n
+    ? Math.hypot(ctx.plot[(ctx.roadEdge + 1) % n][0] - ctx.plot[ctx.roadEdge][0], ctx.plot[(ctx.roadEdge + 1) % n][1] - ctx.plot[ctx.roadEdge][1])
+    : NaN;
+  // Road setback for any building over 2 storeys or 8 m (every condo or office this tool designs).
+  const roadSb = roadSetbackM(W, { storeys: 3, heightM: 9, floorAreaM2: 3 * plotM2, isHouse: false });
+  const gateRow = r.far * plotM2 > 30_000 ? 18 : 10;
+  const bcPct = residential ? 30 : 10;
+
+  const rules: Rule[] = [
+    { id: "far", title: `Floor area ratio: total floor area ≤ ${r.far} × plot area${plotM2 ? ` (${Math.round(r.far * plotM2).toLocaleString("en-US")} m²)` : ""}`,
+      value: r.far, unit: "× plot area", source: zs, affects: "envelope" },
+    { id: "osr", title: `Open space ratio: open land ≥ ${r.osrPct}% of the floor area built`,
+      value: r.osrPct, unit: "% of GFA", source: zs, affects: "check" },
+    { id: "permeable", title: `Permeable planting ground ≥ ${r.permeablePctOfOpen}% of the open space`,
+      value: r.permeablePctOfOpen, unit: "% of open space", source: zs, affects: "check" },
+    { id: "open-space-bc", title: `Building-control open space ≥ ${bcPct}% of the land and of the largest floor (stricter binds)`,
+      value: bcPct, unit: "%", source: SRC.mr55("ข้อ 33; BKK Ordinance ข้อ 52"), affects: "check" },
+    { id: "road-setback", title: `Setback from the road boundary on a ${fmt(W)} m road (buildings over 2 storeys or 8 m)`,
+      value: roadSb, unit: "m", source: SRC.mr55("ข้อ 41 (BKK Ordinance ข้อ 50)"), affects: "envelope" },
+    { id: "side-setback", title: "Side and rear setback for walls with openings: 2 m up to 9 m tall, 3 m below 23 m",
+      value: sideSetbackM(HIGH_RISE_M - 1), unit: "m", source: SRC.mr55("ข้อ 50"), affects: "envelope" },
+    { id: "highrise-setback", title: "High-rise (≥ 23 m) or extra-large (≥ 10,000 m²): 6 m from every boundary",
+      value: sideSetbackM(HIGH_RISE_M), unit: "m", source: SRC.mr33("ข้อ 4"), affects: "envelope" },
+    { id: "highrise-gate", title: `High-rise or extra-large needs ≥ 12 m of frontage on a road with ROW ≥ ${gateRow} m`
+        + (Number.isFinite(frontageM) ? ` (this plot: ${fmt(frontageM)} m on ${fmt(W)} m: ${frontageM >= 12 && W >= gateRow ? "allowed" : "not allowed"})` : ""),
+      value: gateRow, unit: "m ROW", source: SRC.mr33("ข้อ 2"), affects: "envelope" },
+    { id: "height-plane", title: "Height ≤ 2 × (road width + distance from the road); this is the limit at the road boundary",
+      value: 2 * W, unit: "m", source: SRC.mr55("ข้อ 44"), affects: "envelope" },
+  ];
+
+  if (ctx.type === "condo" && condoTierStatus(ctx.plan, ctx.zoneCode) !== "unknown") {
+    const modelled = condoTierStatus(ctx.plan, ctx.zoneCode) === "modelled";
+    const cap = modelled ? condoTier(0, W, ctx.stationDistanceM).maxGfaM2 : Infinity;
+    rules.push({
+      id: "condo-tier", title: modelled
+        ? "Condo size by road and station: ≤ 5,000 m² anywhere; ≤ 10,000 m² on ROW ≥ 16 m or within 500 m of a platform; more on ROW ≥ 30 m or within 500 m"
+        : "No condo size clause in this zone",
+      value: cap, unit: "m² GFA", source: zoneSource(ctx.plan, r.zone, modelled ? "(9)" : ""), affects: "envelope",
+    });
+  }
+  if (ctx.type === "office" && officeTierStatus(ctx.plan, ctx.zoneCode) === "modelled") {
+    rules.push({
+      id: "office-tier",
+      title: "Office size by road and station (operating area): ≤ 5,000 m² anywhere; ≤ 10,000 m² on ROW ≥ 16 m or within 500 m of a platform; more on ROW ≥ 30 m or within 500 m",
+      value: officeTier(0, W, ctx.stationDistanceM).maxOperatingAreaM2, unit: "m² operating area", source: zs, affects: "envelope",
+    });
+  }
+  rules.push(
+    { id: "floor-height", title: `Floor-to-floor height ≥ ${minFloorHeightM(ctx.type).toFixed(2)} m (${residential ? "dwelling" : "office"} rooms)`,
+      value: minFloorHeightM(ctx.type), unit: "m", source: SRC.mr55("ข้อ 22"), affects: "check" },
+    residential
+      ? { id: "parking", title: "Parking: 1 space per 120 m² of floor area for a large building; 1 per unit for units ≥ 60 m²",
+          value: 120, unit: "m² per space", source: SRC.bkk("ข้อ 83(3), 84(3), 84(16)"), affects: "check" }
+      : { id: "parking", title: "Parking: 1 space per 60 m² of office floor area",
+          value: 60, unit: "m² per space", source: SRC.bkk("ข้อ 83(6), 84(6), 84(16)"), affects: "check" },
+    residential
+      ? { id: "eia", title: "EIA report needed from 80 units or 4,000 m² of usable area (flag, not a ban)",
+          value: 80, unit: "units", source: SRC.eia("ลำดับ 31"), affects: "check" }
+      : { id: "eia", title: "EIA report needed for a private office that is high-rise (≥ 23 m) or extra-large (flag, not a ban)",
+          value: HIGH_RISE_M, unit: "m", source: SRC.eia("ลำดับ 27"), affects: "check" },
+  );
+  return rules;
+}

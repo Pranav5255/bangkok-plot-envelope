@@ -135,3 +135,45 @@ export function setbackFootprint(plot: Ring, distances: number[]): MultiRing {
   if (plot.length < 3) return [];
   return toMultiRing(subtract(plotPaths(plot), edgeBuffers(plot, distances)));
 }
+
+// --- Helpers for the design generator (designs.ts) and checks (checks.ts). ---
+
+/** MultiRing in metres → CCW integer paths. */
+export function multiPaths(m: MultiRing): Paths {
+  return m.filter((r) => r.length >= 3).map((r) => toPath(r as Pt[]));
+}
+
+/**
+ * Inward offset by d metres (mitred joins). Used only to shrink a design's floor plate inside the envelope, where
+ * any shape inside is legal; a mitre is the tighter fit at the convex corners a plate has. d ≤ 0 returns a copy.
+ */
+export function insetPaths(paths: Paths, d: number): Paths {
+  if (!(d > 0)) return paths.map((p) => p.slice());
+  const co = new ClipperLib.ClipperOffset(4, 0.25 * SCALE * 1e-3);
+  co.AddPaths(paths, ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
+  const out: Paths = [];
+  co.Execute(out, -d * SCALE);
+  return out;
+}
+
+/** Intersection of two path sets (non-zero fill). */
+export function intersect(a: Paths, b: Paths): Paths {
+  if (!a.length || !b.length) return [];
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(a, ClipperLib.PolyType.ptSubject, true);
+  c.AddPaths(b, ClipperLib.PolyType.ptClip, true);
+  const out: Paths = [];
+  c.Execute(ClipperLib.ClipType.ctIntersection, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out;
+}
+
+/** Area (m²) of the union of several MultiRings: e.g. the ground covered by any floor of a building. */
+export function unionArea(parts: MultiRing[]): number {
+  const all = parts.flatMap(multiPaths);
+  if (!all.length) return 0;
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(all, ClipperLib.PolyType.ptSubject, true);
+  const out: Paths = [];
+  c.Execute(ClipperLib.ClipType.ctUnion, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out.reduce((s, p) => s + ClipperLib.Clipper.Area(p), 0) / (SCALE * SCALE);
+}
