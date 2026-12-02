@@ -38,3 +38,9 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 
 ## D-9: We never look at other candidates' public repos for this brief
 - The research found several on GitHub. None were opened.
+
+## D-10: Competitor features adopted, and one rejected
+- Context: we benchmarked 15 commercial and Thai products, using public pages only and no candidate submissions (`brief/research/competition.md`).
+- Adopted, as requirements: rule citations beside each value; Thai units; share link; parking count; a one-page client report; side-by-side design comparison; unit and sellable-area yield with labelled, editable assumptions.
+- Rejected: a cost or revenue estimate. We have no sourced Bangkok cost or price data, and an unsourced number would undermine the sourced rules.
+- Differentiators we keep: rules from the Thai gazette cited by article; the draft-plan toggle; the height-plane view; condo tiers by road and station distance; BMA right-of-way data.
