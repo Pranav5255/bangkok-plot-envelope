@@ -9,12 +9,15 @@ Baked 2026-12-02 (UTC date; this is the `meta.fetched` value in every file). Eve
 |---|---|---|---|
 | On Nut (พ.3-31, พ.3-33) | 13.7056, 100.6010 (BTS On Nut) | 2.5 km square | 100.58944–100.61256 / 13.69430–13.71690 |
 | Phrom Phong (ย.10) | 13.7304, 100.5698 (BTS Phrom Phong) | 1.5 km square | 100.56286–100.57674 / 13.72362–13.73718 |
+| Phaya Thai (พ.3-16), **zones only** | 13.7583, 100.5329 | 0.6 km square | 100.53013–100.53567 / 13.75559–13.76101 |
+
+The Phaya Thai box exists for the R50 data-conflict test (D-5). The 2556 GIS gives พ.3-16 `gis_far` 8 and `gis_osr` 4, and the gazette table gives different numbers, so the UI needs a real site where the two disagree. The box holds both พ.3-16 polygons (OBJECTID 214 and 234 in `BMAGI_Planing/MapServer/1`) and the `p316_sq30` fixture plot. It is baked into `zones-2556.geojson` and `zones-draft.geojson` only (`ZONE_BOXES` in `scripts/bake/common.mjs`). Buildings, roads and platforms are not baked there, so 3D context and road data are absent at this site.
 
 ## Files
 | File | Source | Licence | Features | Size |
 |---|---|---|---|---|
-| `zones-2556.geojson` | BMA GIS `GI_Platform/BMAGI_Planing/MapServer/1` (2556 plan, in force), every polygon that intersects a box | BMA open GIS service. No licence is stated; attribution to กรุงเทพมหานคร | 20 | 0.11 MB |
-| `zones-draft.geojson` | BMA GIS `Plan4BKK/ร่างผังเมืองรวมกรุงเทพมหานคร_ปิดประกาศ90วัน_20260818/MapServer/7` (draft 4th revision, not in force) | as above | 64 (42 have `code` null: roads, water, planned roads, FAR 0) | 0.51 MB |
+| `zones-2556.geojson` | BMA GIS `GI_Platform/BMAGI_Planing/MapServer/1` (2556 plan, in force), every polygon that intersects a box | BMA open GIS service. No licence is stated; attribution to กรุงเทพมหานคร | 27 (20 in the two original boxes, 7 added by Phaya Thai) | 0.11 MB |
+| `zones-draft.geojson` | BMA GIS `Plan4BKK/ร่างผังเมืองรวมกรุงเทพมหานคร_ปิดประกาศ90วัน_20260818/MapServer/7` (draft 4th revision, not in force) | as above | 73 (64 in the two original boxes, 9 added by Phaya Thai; `code` null: roads, water, planned roads, FAR 0) | 0.66 MB |
 | `roads.geojson` | OSM through Overpass (`maps.mail.ru` mirror, OSM base 2026-12-02T19:01Z). ROW from the BMA road registry `ROAD/ROAD_BMA/MapServer/0,1,2` | Geometry and tags: ODbL 1.0 © OpenStreetMap contributors. ROW values: BMA (as above) | 1,404 | 0.60 MB |
 | `platforms.geojson` | OSM through Overpass: `railway=platform` ways and `railway=station` nodes | ODbL 1.0 © OpenStreetMap contributors | 8 platforms + 4 stations (On Nut E9, Phra Khanong E8, Bang Chak E10, Phrom Phong E5) | 0.004 MB |
 | `buildings.geojson` | Footprints: Overture Maps buildings, release 2026-11-18.0, read with DuckDB from the S3 GeoParquet. Heights: OSM through Overture, then Google Open Buildings 2.5D Temporal v1 (2023 layer) | Footprints: ODbL 1.0 for OSM-derived features; CDLA-Permissive 2.0 for the others. © OpenStreetMap contributors, Overture Maps Foundation. `gob25d` heights: CC BY 4.0 or ODbL 1.0, © Google | 17,999 | 6.61 MB |
@@ -23,7 +26,7 @@ Total: 7.84 MB, as GeoJSON (under the 15 MB limit, so no PMTiles).
 
 ## Zones
 - `code` and `zone` use Arabic digits. The GIS stores Thai digits (`พ.๓-๓๓` becomes `พ.3-33`).
-- The 2556 codes in the boxes are พ.3-31, พ.3-32, พ.3-33, ย.10-4, ย.10-7, ย.10-8, ย.10-10, ย.4-33, ย.6-30, ย.6-34, ย.6-36, ย.7-17, ย.7-20, ย.7-21, ย.9-23, ย.9-26, พ.5-3, พ.5-4, ส.-54 and ส.-62.
+- The 2556 codes in the boxes are พ.3-31, พ.3-32, พ.3-33, ย.10-4, ย.10-7, ย.10-8, ย.10-10, ย.4-33, ย.6-30, ย.6-34, ย.6-36, ย.7-17, ย.7-20, ย.7-21, ย.9-23, ย.9-26, พ.5-3, พ.5-4, ส.-54 and ส.-62. The Phaya Thai box adds พ.3-16 (x2, `gis_far` 8, `gis_osr` 4, kept raw), พ.3-18, พ.4-2, พ.5-1, ส.-43 and ทหาร19.
 - Checks: the point 100.6002, 13.7050 falls in พ.3-33. The draft point 100.5950, 13.7110 falls in พ.5-42, which matches the research.
 - `gis_far` and `gis_osr` are the raw GIS values, kept for audit only. The rule numbers come from the gazette table (D-5).
 
