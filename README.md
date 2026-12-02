@@ -35,6 +35,9 @@ Values are for zone พ.3 (2556 plan). Where a value depends on the site, the ex
 | `parking` | Parking spaces | max(1 per 120 m² for a large building, 1 per unit when units are ≥ 60 m²); office 1 per 60 m² | BKK ข้อ 83-85 |
 | `eia` | Flag, not a ban: an environmental impact report is needed | ≥ 80 units or ≥ 4,000 m² (residential); high-rise or extra-large private office | MNRE EIA notification 2566, ลำดับ 31 and 27 |
 
+`highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`) to see how much floor area each one takes away (`gfaEffectM2`, in m²).
+FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16).
+
 Every design carries a pass/fail checklist with the same ids, each with the required value, the design's actual value and the source. A design is only shown if it passes every check; the EIA is shown as a flag.
 
 Not modelled:
