@@ -36,7 +36,9 @@ test("[R06] a plot outside the supported zone is flagged with the zone it is in"
   expect((await state(page)).envelope).toBeNull();
 });
 
-test("[R07] the frontage road is found automatically and another edge can be picked", async ({ page }) => {
+test("[R07] the frontage road is found automatically; picking another edge re-matches THAT edge's road (or asks for a width)", async ({ page }) => {
+  // tests-06 (planner): the old assertion compared footprints, which never changed (the 6 m high-rise strip applies on
+  // every edge), and it assumed the previous road carries over. Corrected per tasks/X01.testbug.md measurements.
   await open(page);
   const f = PLOTS.sukhumvit_p331_rect;
   await setPlot(page, f.ring);
@@ -44,10 +46,20 @@ test("[R07] the frontage road is found automatically and another edge can be pic
   await expect(page.getByTestId("road-name")).toContainText(/สุขุมวิท|Sukhumvit/i);
   const s0 = await state(page);
   expect(s0.ctx.roadEdge).toBe(f.roadEdge); // edge 0 is parallel to Sukhumvit, 1 m from its boundary
-  await page.getByTestId("road-edge-select").selectOption("2");
-  await expect.poll(async () => (await state(page)).ctx.roadEdge, { timeout: 3_000 }).toBe(2);
+  // Edge 3 faces Sukhumvit Soi 79 (10 m): the road, its width and the height plane all change.
+  await page.getByTestId("road-edge-select").selectOption("3");
+  await expect.poll(async () => (await state(page)).ctx.roadEdge, { timeout: 3_000 }).toBe(3);
+  await expect(page.getByTestId("road-name")).toContainText(/79/);
+  await expect.poll(async () => (await state(page)).ctx.roadRowM, { timeout: 3_000 }).toBe(10);
   const s1 = await state(page);
-  expect(JSON.stringify(s1.envelope.footprint)).not.toBe(JSON.stringify(s0.envelope.footprint));
+  expect(s1.envelope.maxHeightM).toBeLessThan(s0.envelope.maxHeightM); // plane now measured from a 10 m soi
+  // Edge 2 is a back edge with no public road: nothing is carried over; a typed width brings the envelope back.
+  await page.getByTestId("road-edge-select").selectOption("2");
+  await expect(page.getByTestId("road-name")).toContainText(/No public road/i);
+  await expect.poll(async () => (await state(page)).envelope, { timeout: 3_000 }).toBeNull();
+  await page.getByTestId("road-width-input").fill("12");
+  await page.getByTestId("road-width-input").press("Enter");
+  await expect.poll(async () => (await state(page)).envelope !== null, { timeout: 5_000 }).toBe(true);
 });
 
 test("[R08] Sukhumvit's right-of-way comes from the BMA registry, and a typed override applies live", async ({ page }) => {
