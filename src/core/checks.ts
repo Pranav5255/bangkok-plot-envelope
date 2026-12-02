@@ -26,6 +26,9 @@ export const PARKING_UNIT_MIN_M2 = 60;
 /** MR33 ข้อ 1: extra-large = ≥ 10,000 m² of floor area. */
 const EXTRA_LARGE_M2 = 10_000;
 
+/** Where the 23 m line is defined (building_control.md:46, 61-64); the low-rise rule and check cite it. */
+export const LOWRISE_ARTICLE = "ข้อ 1 (high-rise = height ≥ 23 m, as in Building Control Act s.4)";
+
 /** MR55 ข้อ 22 (mr55.txt:185-189): dwelling rooms 2.60 m, offices 3.00 m. */
 export const minFloorHeightM = (t: BuildingType) => (t === "office" ? 3.0 : 2.6);
 
@@ -196,6 +199,19 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
     checks.push({
       id: "highrise-gate", label: "Below 23 m and under 10,000 m², so the high-rise land rule does not apply",
       required: "not high-rise or extra-large", actual: `${r2(heightM)} m, ${fmtM2(gfa)} m²`, pass: true, source: SRC.mr33("ข้อ 1-2"),
+    });
+  }
+
+  // Low-rise residential stays below the 23 m high-rise line (ACT s.4, MR33 ข้อ 1; envelope.ts `lowrise-height`).
+  // With the rule switched off a taller design is a "flag", never a pass.
+  if (ctx.type === "lowrise") {
+    const below = heightM < HIGH_RISE_M;
+    const lrPass: boolean | "flag" = below ? true : off.has("lowrise-height") ? "flag" : false;
+    checks.push({
+      id: "lowrise-height",
+      label: `Low-rise residential: height below ${HIGH_RISE_M} m, so no high-rise rules (m)`
+        + (lrPass === "flag" ? " (rule switched off; this design is a high-rise)" : ""),
+      required: HIGH_RISE_M, actual: heightM, pass: lrPass, source: SRC.mr33(LOWRISE_ARTICLE),
     });
   }
 

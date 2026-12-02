@@ -237,8 +237,14 @@ const rect30: c.Ring = [[0, 0], [30, 0], [30, 50], [0, 50]];
 const fpArea = (e: c.Envelope) => multiArea(e.footprint);
 
 test("toggles: TOGGLEABLE_RULES ids are ids that applicableRules returns, all affecting the envelope", () => {
-  const rules = c.applicableRules(ctx({ plot: rect30, roadRowM: 20 }));
-  for (const id of c.TOGGLEABLE_RULES) expect(rules.find((r) => r.id === id)?.affects, id).toBe("envelope");
+  // lowrise-height is listed only for type lowrise (DECISIONS D-19); the other toggles for every type.
+  for (const type of ["condo", "office", "lowrise"] as const) {
+    const rules = c.applicableRules(ctx({ plot: rect30, roadRowM: 20, type }));
+    for (const id of c.TOGGLEABLE_RULES) {
+      if (id === "lowrise-height" && type !== "lowrise") expect(rules.find((r) => r.id === id), `${type} ${id}`).toBeUndefined();
+      else expect(rules.find((r) => r.id === id)?.affects, `${type} ${id}`).toBe("envelope");
+    }
+  }
   expect(c.TOGGLEABLE_RULES).not.toContain("far");
   expect(c.TOGGLEABLE_RULES).not.toContain("osr");
 });
@@ -293,7 +299,7 @@ test("toggles: disabledRules ['far'] and unknown ids change nothing", () => {
 test("toggles: each toggleable rule reports gfaEffectM2 ≥ 0; some is > 0 on the Sukhumvit rectangle", () => {
   const rules = c.applicableRules(sukhumvit());
   const tog = rules.filter((r) => (c.TOGGLEABLE_RULES as readonly string[]).includes(r.id));
-  expect(tog.map((r) => r.id).sort()).toEqual([...c.TOGGLEABLE_RULES].sort());
+  expect(tog.map((r) => r.id).sort()).toEqual(c.TOGGLEABLE_RULES.filter((id) => id !== "lowrise-height").sort()); // condo
   for (const r of tog) {
     expect(r.gfaEffectM2, r.id).toBeGreaterThanOrEqual(0);
     expect(r.enabled, r.id).toBe(true);
