@@ -1,0 +1,249 @@
+// Pass/fail checklist for one design (CONTRACT "Fixed ids"). Every check reports the required and the actual value
+// in the units CONTRACT fixes: far = ratio; osr, permeable, open-space-bc = m²; setbacks and heights = m;
+// parking = spaces. highrise-gate and eia have two conditions each, so they report text.
+
+import { plotArea, pointInRing, pointSegDist, segSegDist } from "./geometry";
+import { unionArea } from "./offset";
+import {
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
+  openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
+} from "./rules";
+import { SRC, zoneSource } from "./sources";
+import type { BuildingType, Check, Design, MultiRing, Ring, SiteContext } from "./types";
+import { assumptionsOf } from "./yield";
+import { zoneRules } from "./zones";
+
+type Pt = [number, number];
+
+/** Geometric comparisons allow this much (Clipper's grid and the buffers' 0.3 µm inflation are far below it). */
+const EPS = 1e-6;
+/** EIA ลำดับ 31 (residential): ≥ 80 units or ≥ 4,000 m² usable area. */
+export const EIA_UNITS = 80;
+export const EIA_AREA_M2 = 4_000;
+/** BKK ข้อ 83(3): the per-unit parking rule applies to units of 60 m² or more. */
+export const PARKING_UNIT_MIN_M2 = 60;
+/** MR33 ข้อ 1: extra-large = ≥ 10,000 m² of floor area. */
+const EXTRA_LARGE_M2 = 10_000;
+
+/** MR55 ข้อ 22 (mr55.txt:185-189): dwelling rooms 2.60 m, offices 3.00 m. */
+export const minFloorHeightM = (t: BuildingType) => (t === "office" ? 3.0 : 2.6);
+
+/**
+ * Parking spaces required (BKK ข้อ 83-85, building_control.md:300-327), Bangkok inner-area rates:
+ *   condo / low-rise: 1 per unit, only when the average unit is ≥ 60 m² (ข้อ 83(3), 84(3));
+ *   office: 1 per 60 m² of floor area once work rooms reach 300 m² (ข้อ 83(6), 84(6));
+ *   large building (MR55 ข้อ 1): at least 1 per 120 m² of floor area (ข้อ 84(16)); the larger number governs.
+ * Fractions round up (ข้อ 85). GFA stands in for "floor area" (whether parking floors count is UNVERIFIED).
+ */
+export function parkingRequired(type: BuildingType, gfaM2: number, heightM: number, units: number, avgUnitM2: number): number {
+  const g = Math.max(0, gfaM2);
+  const large = isLargeBuilding({ heightM, floorAreaM2: g }) ? Math.ceil(g / 120 - 1e-9) : 0;
+  const perUse = type === "office"
+    ? (g >= 300 ? Math.ceil(g / 60 - 1e-9) : 0)
+    : (avgUnitM2 >= PARKING_UNIT_MIN_M2 ? Math.max(0, units) : 0);
+  return Math.max(large, perUse);
+}
+
+/** Signed clearance of a point from the plot boundary: distance if inside (or on it), minus the distance if outside. */
+function clearance(p: Pt, plot: Ring, edges: number[]): number {
+  const n = plot.length;
+  let d = Infinity;
+  for (const i of edges) d = Math.min(d, pointSegDist(p, plot[i], plot[(i + 1) % n]));
+  return d;
+}
+
+/** Minimum distance between a floor polygon and the given plot edges; negative if the polygon leaves the plot. */
+function polyToEdges(poly: MultiRing, plot: Ring, edges: number[]): number {
+  const n = plot.length;
+  let d = Infinity;
+  for (const ring of poly) {
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k], b = ring[(k + 1) % ring.length];
+      for (const i of edges) d = Math.min(d, segSegDist(a, b, plot[i], plot[(i + 1) % n]));
+    }
+  }
+  // A vertex outside the plot means the building crosses the boundary: report how far out it goes, as a negative.
+  for (const ring of poly) for (const v of ring) {
+    if (!pointInRing(v, plot)) {
+      const out = clearance(v, plot, plot.map((_, i) => i));
+      if (out > EPS) d = Math.min(d, -out);
+    }
+  }
+  return d;
+}
+
+const r2 = (x: number) => Math.round(x * 100) / 100;
+const fmtM2 = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "no limit");
+
+/**
+ * CONTRACT checkDesign. Returns [] when the zone is unknown (nothing can be checked) or the inputs are not usable.
+ */
+export function checkDesign(ctx: SiteContext, d: Design): Check[] {
+  const r = zoneRules(ctx.plan, ctx.zoneCode);
+  const plot = ctx.plot;
+  const n = plot?.length ?? 0;
+  if (!r || n < 3 || !Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return [];
+  if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return [];
+  const W = ctx.roadRowM;
+  const floors = d.floors ?? [];
+  const plotM2 = plotArea(plot);
+  const gfa = d.gfa;
+  const heightM = d.heightM;
+  const isHigh = heightM >= HIGH_RISE_M || gfa >= EXTRA_LARGE_M2;
+  const roadEdges = [ctx.roadEdge];
+  const otherEdges = plot.map((_, i) => i).filter((i) => i !== ctx.roadEdge);
+  const residential = ctx.type !== "office";
+  // Floors often share one polygon object (designs.ts), so distances are cached per polygon.
+  const roadCache = new Map<MultiRing, number>(), sideCache = new Map<MultiRing, number>();
+  const roadDist = (m: MultiRing) => { let v = roadCache.get(m); if (v === undefined) roadCache.set(m, (v = polyToEdges(m, plot, roadEdges))); return v; };
+  const sideDist = (m: MultiRing) => { let v = sideCache.get(m); if (v === undefined) sideCache.set(m, (v = polyToEdges(m, plot, otherEdges))); return v; };
+  const zoneSrc = zoneSource(ctx.plan, r.zone);
+  const checks: Check[] = [];
+
+  // FAR (G56 zone clause; MR33 ข้อ 5 caps high-rise / extra-large at 10).
+  const farMax = isHigh ? Math.min(r.far, 10) : r.far;
+  const far = gfa / plotM2;
+  checks.push({
+    id: "far", label: `Floor area ratio ≤ ${farMax}`, required: farMax, actual: far, pass: far <= farMax + 1e-9, source: zoneSrc,
+  });
+
+  // Open space = land not covered by any floor (G56 ข้อ 4: "ที่ว่างอันปราศจากสิ่งปกคลุม").
+  const covered = Math.max(d.footprintArea ?? 0, unionArea([...new Set(floors.map((f) => f.polygon))]));
+  const open = plotM2 - covered;
+  const osr = zoningOpenSpace(r, gfa);
+  checks.push({
+    id: "osr", label: `Open space ≥ ${r.osrPct}% of GFA (m²)`, required: osr.minOpenM2, actual: open,
+    pass: open >= osr.minOpenM2 - EPS, source: zoneSrc,
+  });
+
+  // Permeable planting ground ≥ 50% of the open space actually left (G56 "ร้อยละห้าสิบของพื้นที่ว่าง").
+  const permeableReq = (r.permeablePctOfOpen / 100) * Math.max(0, open);
+  const permeable = Math.min(Math.max(0, d.permeableM2), Math.max(0, open)); // cannot exceed the open space
+  checks.push({
+    id: "permeable", label: `Permeable ground ≥ ${r.permeablePctOfOpen}% of the open space (m²)`, required: permeableReq,
+    actual: permeable, pass: permeable >= permeableReq - EPS, source: zoneSrc,
+  });
+
+  // Building-control open space: the stricter of MR55 ข้อ 33 (largest floor) and BKK ข้อ 52 (land), DECISIONS D-6.
+  const largest = floors.reduce((m, f) => Math.max(m, f.area), 0);
+  const bc = openSpaceRequired(ctx.type, plotM2, largest);
+  checks.push({
+    id: "open-space-bc", label: `Open space ≥ ${residential ? 30 : 10}% (${bc.binding} binds) (m²)`, required: bc.requiredM2,
+    actual: open, pass: open >= bc.requiredM2 - EPS, source: bc.binding === "BKK ข้อ 52" ? SRC.bkk("ข้อ 52") : SRC.mr55("ข้อ 33"),
+  });
+
+  // Road setback (MR55 ข้อ 41 / BKK ข้อ 50); a high-rise needs 6 m from every boundary (MR33 ข้อ 4).
+  const size = { storeys: floors.length, heightM, floorAreaM2: gfa, isHouse: false };
+  const roadReq = Math.max(roadSetbackM(W, size), isHigh ? sideSetbackM(HIGH_RISE_M) : 0);
+  const roadAct = floors.reduce((m, f) => Math.min(m, roadDist(f.polygon)), Infinity);
+  checks.push({
+    id: "road-setback", label: `Distance from the road boundary ≥ ${r2(roadReq)} m`, required: roadReq, actual: roadAct,
+    pass: roadAct >= roadReq - EPS, source: isHigh && roadReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 41"),
+  });
+
+  // Side and rear setbacks for walls with openings (MR55 ข้อ 50; MR33 ข้อ 4 for H ≥ 23 m or extra-large).
+  const sideReq = isHigh ? sideSetbackM(HIGH_RISE_M) : sideSetbackM(heightM);
+  const sideAct = otherEdges.length
+    ? floors.reduce((m, f) => Math.min(m, sideDist(f.polygon)), Infinity) : Infinity;
+  checks.push({
+    id: "side-setback", label: `Distance from side and rear boundaries ≥ ${sideReq} m`, required: sideReq, actual: sideAct,
+    pass: sideAct >= sideReq - EPS, source: sideReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 50"),
+  });
+
+  // Height plane (MR55 ข้อ 44): every floor's top ≤ 2 × (ROW + its distance to the road edge). Report the worst floor.
+  let worst = { top: 0, limit: Infinity, margin: Infinity };
+  for (const f of floors) {
+    const top = f.z + f.h;
+    const limit = 2 * (W + roadDist(f.polygon));
+    if (limit - top < worst.margin) worst = { top, limit, margin: limit - top };
+  }
+  checks.push({
+    id: "height-plane", label: "Height ≤ 2 × (road width + distance from the road) at every floor (m)",
+    required: Number.isFinite(worst.limit) ? worst.limit : 0, actual: worst.top, pass: worst.margin >= -EPS, source: SRC.mr55("ข้อ 44"),
+  });
+
+  // High-rise / extra-large land gate (MR33 ข้อ 2).
+  const frontageM = Math.hypot(plot[(ctx.roadEdge + 1) % n][0] - plot[ctx.roadEdge][0], plot[(ctx.roadEdge + 1) % n][1] - plot[ctx.roadEdge][1]);
+  if (isHigh) {
+    const g = highRiseGate({ frontageM, rowM: W, gfaM2: gfa });
+    const needRow = gfa > 30_000 ? 18 : 10;
+    checks.push({
+      id: "highrise-gate", label: g.reason, required: `frontage ≥ 12 m on a road with ROW ≥ ${needRow} m`,
+      actual: `frontage ${r2(frontageM)} m, ROW ${r2(W)} m`, pass: g.allowed, source: SRC.mr33("ข้อ 2"),
+    });
+  } else {
+    checks.push({
+      id: "highrise-gate", label: "Below 23 m and under 10,000 m², so the high-rise land rule does not apply",
+      required: "not high-rise or extra-large", actual: `${r2(heightM)} m, ${fmtM2(gfa)} m²`, pass: true, source: SRC.mr33("ข้อ 1-2"),
+    });
+  }
+
+  // Floor-to-floor height (MR55 ข้อ 22).
+  const minH = floors.length ? floors.reduce((m, f) => Math.min(m, f.h), Infinity) : d.floorToFloorM;
+  const needH = minFloorHeightM(ctx.type);
+  checks.push({
+    id: "floor-height", label: `Floor-to-floor ≥ ${needH.toFixed(2)} m (${residential ? "dwelling" : "office"})`,
+    required: needH, actual: minH, pass: minH >= needH - 1e-9, source: SRC.mr55("ข้อ 22"),
+  });
+
+  // Parking (BKK ข้อ 83-85).
+  const avgUnitM2 = assumptionsOf(ctx).avgUnitM2;
+  const parkReq = parkingRequired(ctx.type, gfa, heightM, d.units, avgUnitM2);
+  checks.push({
+    id: "parking", label: residential
+      ? `Parking spaces: 1 per 120 m² for a large building; 1 per unit only for units ≥ 60 m² (assumed ${avgUnitM2} m²)`
+      : "Parking spaces: 1 per 60 m² of office floor area (1 per 120 m² floor for a large building)",
+    required: parkReq, actual: d.parking, pass: d.parking >= parkReq, source: SRC.bkk(residential ? "ข้อ 83(3), 84(3), 84(16), 85" : "ข้อ 83(6), 84(6), 84(16), 85"),
+  });
+
+  // EIA: a flag, not a failure. Residential: ลำดับ 31 (≥ 80 units or ≥ 4,000 m²). Office: ลำดับ 27.3 (a private
+  // office that is high-rise or extra-large). GFA stands in for "usable area" (พื้นที่ใช้สอย), which is conservative.
+  if (residential) {
+    const hit = d.units >= EIA_UNITS || gfa >= EIA_AREA_M2;
+    checks.push({
+      id: "eia", label: hit ? "EIA report required (≥ 80 units or ≥ 4,000 m²)" : "No EIA (under 80 units and under 4,000 m²)",
+      required: "< 80 units and < 4,000 m² to avoid an EIA", actual: `${d.units} units, ${fmtM2(gfa)} m²`,
+      pass: hit ? "flag" : true, source: SRC.eia("ลำดับ 31"),
+    });
+  } else {
+    checks.push({
+      id: "eia", label: isHigh ? "EIA report required (private office, high-rise or extra-large)" : "No EIA (office below 23 m and under 10,000 m²)",
+      required: "< 23 m and < 10,000 m² to avoid an EIA", actual: `${r2(heightM)} m, ${fmtM2(gfa)} m²`,
+      pass: isHigh ? "flag" : true, source: SRC.eia("ลำดับ 27"),
+    });
+  }
+
+  // City-plan size tiers by road width and station distance.
+  if (ctx.type === "condo") {
+    const st = condoTierStatus(ctx.plan, ctx.zoneCode);
+    if (st === "modelled") {
+      const t = condoTier(gfa, W, ctx.stationDistanceM);
+      checks.push({
+        id: "condo-tier", label: `Condo GFA ≤ ${fmtM2(t.maxGfaM2)} m² for this road and station distance`,
+        required: t.maxGfaM2, actual: gfa, pass: t.allowed, source: zoneSource(ctx.plan, r.zone, "(9)"),
+      });
+    } else {
+      checks.push({
+        id: "condo-tier", label: st === "none" ? "No condo size clause in this zone" : "This zone's condo size clause is not modelled: check the plan",
+        required: st === "none" ? Infinity : "not modelled", actual: gfa, pass: st === "none" ? true : "flag", source: zoneSrc,
+      });
+    }
+  }
+  if (ctx.type === "office") {
+    const st = officeTierStatus(ctx.plan, ctx.zoneCode);
+    if (st === "modelled") {
+      const t = officeTier(gfa, W, ctx.stationDistanceM);
+      checks.push({
+        id: "office-tier",
+        label: `Office operating area ≤ ${fmtM2(t.maxOperatingAreaM2)} m² (GFA used as a conservative stand-in for operating area)`,
+        required: t.maxOperatingAreaM2, actual: gfa, pass: t.allowed, source: zoneSrc,
+      });
+    } else {
+      checks.push({
+        id: "office-tier", label: "This zone's office size clause is not modelled: check the plan",
+        required: "not modelled", actual: gfa, pass: "flag", source: zoneSrc,
+      });
+    }
+  }
+  return checks;
+}

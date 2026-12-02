@@ -14,6 +14,7 @@ export interface SiteContext {
   type: BuildingType;
   stationDistanceM: number | null; // to the nearest platform edge; null = no platform in data
   floorToFloorM?: number; // default: 3.0 condo/lowrise, 3.6 office
+  assumptions?: { efficiency: number; avgUnitM2: number }; // R49 yield inputs; default DEFAULT_ASSUMPTIONS (yield.ts)
 }
 
 export interface ZoneRules {
@@ -28,7 +29,7 @@ export interface ZoneRules {
 
 export type RuleId =
   | "far" | "osr" | "permeable" | "open-space-bc" | "road-setback" | "side-setback" | "highrise-setback"
-  | "highrise-gate" | "height-plane" | "condo-tier" | "floor-height" | "parking" | "eia";
+  | "highrise-gate" | "height-plane" | "condo-tier" | "office-tier" | "floor-height" | "parking" | "eia";
 
 export interface RuleSource { instrument: string; article: string; url: string }
 
@@ -62,6 +63,7 @@ export interface Design {
   footprintArea: number;
   heightM: number;
   units: number;
+  nsaM2: number; // sellable area = designYield(gfa, assumptions).nsaM2
   parking: number;
   permeableM2: number;
   floorToFloorM: number;

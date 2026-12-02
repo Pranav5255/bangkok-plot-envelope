@@ -1,7 +1,5 @@
 // Public core API (CONTRACT.md "Core API"). Pure TypeScript, no DOM.
 
-import type { Check, Design, Envelope, Rule, SiteContext } from "./types";
-
 export type {
   BuildingType, Check, Design, DesignFloor, Envelope, EnvelopeFloor, MultiRing, Plan, Ring, Rule, RuleId, RuleSource,
   SiteContext, ZoneRules,
@@ -14,29 +12,15 @@ export {
   signedArea, thaiUnits, validatePlot,
 } from "./geometry";
 export {
-  condoTier, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, openSpaceRequired, roadSetbackM, sideSetbackM,
-  STATION_RADIUS_M, zoningOpenSpace,
+  condoTier, condoTierStatus, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
+  openSpaceRequired, roadSetbackM, sideSetbackM, STATION_RADIUS_M, zoningOpenSpace,
 } from "./rules";
-export type { BuildingSize } from "./rules";
+export type { BuildingSize, TierStatus } from "./rules";
 export { setbackFootprint } from "./offset";
 export { computeEnvelope } from "./envelope";
 
-// --- Not built yet: rules list, design generator and checks (A02). ---
-
-const notImplemented = (): never => {
-  throw new Error("not implemented (A02)");
-};
-
-export function applicableRules(_ctx: SiteContext): Rule[] {
-  return notImplemented();
-}
-
-/** R29: no design on a plot with no buildable floor. The generator itself is A02. */
-export function generateDesigns(_ctx: SiteContext, env: Envelope): Design[] {
-  if (env.floors.length === 0) return [];
-  throw new Error("not implemented (A02)");
-}
-
-export function checkDesign(_ctx: SiteContext, _d: Design): Check[] {
-  return notImplemented();
-}
+export { applicableRules } from "./rulelist";
+export { generateDesigns, MIN_PLATE_THICKNESS_M } from "./designs";
+export { checkDesign, parkingRequired } from "./checks";
+export { assumptionsOf, DEFAULT_ASSUMPTIONS, designYield } from "./yield";
+export type { YieldAssumptions } from "./yield";

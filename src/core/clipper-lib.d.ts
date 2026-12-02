@@ -11,6 +11,14 @@ declare module "clipper-lib" {
       };
       Area(path: Path): number;
     };
+    ClipperOffset: {
+      new (miterLimit?: number, arcTolerance?: number): {
+        AddPaths(paths: Paths, joinType: number, endType: number): void;
+        Execute(solution: Paths, delta: number): void;
+      };
+    };
+    JoinType: { jtSquare: number; jtRound: number; jtMiter: number };
+    EndType: { etClosedPolygon: number; etClosedLine: number; etOpenButt: number; etOpenSquare: number; etOpenRound: number };
     ClipType: { ctIntersection: number; ctUnion: number; ctDifference: number; ctXor: number };
     PolyType: { ptSubject: number; ptClip: number };
     PolyFillType: { pftEvenOdd: number; pftNonZero: number; pftPositive: number; pftNegative: number };
