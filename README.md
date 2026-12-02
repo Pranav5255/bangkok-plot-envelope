@@ -85,6 +85,7 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 
 ## Limits
 
+- **Road width input.** A typed right-of-way is accepted from 3 to 100 m; anything else is refused with a message and not applied.
 - **One zone, three areas.** Rules are transcribed for zone พ.3 of the 2556 Bangkok city plan. Site data covers three boxes only: On Nut (2.5 km), Phrom Phong (1.5 km) and Phaya Thai (0.6 km, zones, roads and platforms only, no buildings). A plot elsewhere, or across a zone boundary, gets no envelope.
 - **Data is a dated snapshot, not live.** Everything was baked on 2026-12-02 (UTC): zones from the BMA GIS, roads from OpenStreetMap (base 2026-12-02), building footprints from Overture Maps release 2026-11-18.0. Changes after that date are not in the app.
 - **Surrounding building heights are mostly derived, some estimated.** 86.4% of the 17,999 buildings take their height from Google Open Buildings 2.5D (2023 satellite layer), which reads tall towers low: mean absolute error against OSM heights is 7.8 m in On Nut and 15.4 m in Phrom Phong, and towers over 100 m read tens of metres low, because the model clips at 100 m. 11.7% have no measured height and use a class default (12–36 m); they are drawn in a lighter tint. They are context, not survey data.

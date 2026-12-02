@@ -116,6 +116,13 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Print report (R47, D-21): hidden on screen, the only thing shown when printing. */
 .print-btn { margin-top: 6px; }
 .report { display: none; }
+/* D-B12: below 800 px wide the map stacks over the panel. */
+@media (max-width: 800px) {
+  .layout { flex-direction: column; height: 100dvh; }
+  .map { flex: 1 1 55%; min-height: 240px; height: auto; }
+  .panel { flex: 1 1 45%; width: 100%; height: auto; border-left: 0; border-top: 1px solid var(--line); }
+}
+
 @media print {
   @page { size: A4; margin: 10mm; }
   html, body { height: auto; overflow: visible; background: #fff; }
