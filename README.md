@@ -77,6 +77,10 @@ See DECISIONS.md.
 
 Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback, and the low-rise height cap for low-rise) has an "Apply" checkbox in the rules list. This is a what-if view: the row leads with the change in allowed floor area, then the change in the geometric envelope, and the envelope is labelled "not legal" while any rule is off. Switching a rule off can also lower the allowed floor area: on a narrow road the road setback is less than the 3 m side setback that replaces it.
 
+## Performance
+
+Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit({ pitch: 60 })` (D-27). On preset 1 (the L plot, envelope and first design, zoom 18, pitch 60, 1440×900, pixel ratio 1) in headless Chromium with SwiftShader software GL the median of three runs is p50 33 ms, p95 50 ms, max 67 ms on a quiet laptop, and p50 50 ms, p95 83 ms, max 150 ms while other test runs load it. Both are over the 33 ms target. SwiftShader is software rendering, so these numbers are an upper bound for a real GPU. A headed browser on a real GPU has not been measured yet, so no number for it is claimed here. The profile puts the cost in the software rasteriser, not in our code: about 5 ms of main-thread work per frame, 0.2 ms of it the three.js pass, and nothing repaints while the scene is still. Below zoom 14 the ~18,000 context buildings are not drawn, since they are 1 to 2 px wide there.
+
 ## Limits
 
 - **One zone, three areas.** Rules are transcribed for zone พ.3 of the 2556 Bangkok city plan. Site data covers three boxes only: On Nut (2.5 km), Phrom Phong (1.5 km) and Phaya Thai (0.6 km, zones, roads and platforms only, no buildings). A plot elsewhere, or across a zone boundary, gets no envelope.

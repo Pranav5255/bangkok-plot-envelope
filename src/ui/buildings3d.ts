@@ -16,6 +16,13 @@ const COLOUR: ExpressionSpecification = ["match", ["get", "height_source"], "est
  */
 const ABOVE = ["massing", "plot-vertex"];
 
+/**
+ * Below this zoom the context buildings are not drawn (D-27). Zoomed out at pitch 60 all ~18,000 extrusions are in
+ * view at once (two passes each, opacity < 1) and the frame time grows with them, while a building is a few pixels
+ * wide. Every demo view (preset framing at zoom ~18, the start view at 16) stays above it.
+ */
+export const BUILDINGS_MIN_ZOOM = 14;
+
 export class BuildingLayer {
   private data: BuildingSet | null = null;
   private filter: FilterSpecification | null = null;
@@ -47,7 +54,7 @@ export class BuildingLayer {
       if (!map.getLayer("buildings")) {
         const before = ABOVE.find((id) => map.getLayer(id));
         map.addLayer({
-          id: "buildings", type: "fill-extrusion", source: "buildings",
+          id: "buildings", type: "fill-extrusion", source: "buildings", minzoom: BUILDINGS_MIN_ZOOM,
           ...(this.filter ? { filter: this.filter } : {}),
           paint: {
             "fill-extrusion-color": COLOUR,
