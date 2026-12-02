@@ -75,6 +75,12 @@ const CASES: Case[] = [
   { name: "roadRowM Infinity", ctx: site({ roadRowM: Infinity }), invalid: true },
   { name: "roadRowM 0", ctx: site({ roadRowM: 0 }) },
   { name: "roadRowM 500", ctx: site({ roadRowM: 500 }) },
+  // Corner plots (DECISIONS D-A07): a bad extra road is ignored, never a throw.
+  { name: "corner: extra road with NaN rowM", ctx: site({ extraRoads: [{ edge: 1, rowM: NaN }] }) },
+  { name: "corner: extra roads on every edge, ROW 0 and junk", ctx: site({ extraRoads: [
+    { edge: 1, rowM: 0 }, { edge: 2, rowM: 0 }, { edge: 3, rowM: 0 }, { edge: 4, rowM: 0 }, { edge: 5, rowM: 0 },
+    { edge: 99, rowM: 8 }, null as unknown as { edge: number; rowM: number },
+  ] }) },
   { name: "floorToFloorM NaN", ctx: site({ floorToFloorM: NaN }), invalid: true },
   { name: "floorToFloorM 0", ctx: site({ floorToFloorM: 0 }), invalid: true },
   { name: "floorToFloorM 0.01", ctx: site({ floorToFloorM: 0.01 }) },
@@ -111,6 +117,11 @@ function pipeline(ctx: c.SiteContext) {
   const checks = designs.map((d) => c.checkDesign(ctx, d));
   return { rules, env, designs, checks };
 }
+
+test("corner: an extra road with a NaN rowM is ignored (same result as no extra road)", () => {
+  const bad = pipeline(site({ extraRoads: [{ edge: 1, rowM: NaN }] }));
+  expect(JSON.stringify(bad)).toBe(JSON.stringify(pipeline(site())));
+});
 
 describe("hostile plots never break the pipeline", () => {
   test.each(CASES)("$name", ({ ctx, invalid }) => {
