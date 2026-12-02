@@ -36,7 +36,7 @@ export class RulesSection {
     this.list.replaceChildren();
     this.renderConflict(v);
     if (v.rules.length === 0) {
-      this.list.append(h("p", { class: "muted" }, EMPTY_MSG));
+      this.list.append(h("p", { class: "muted" }, v.rulesNote ?? EMPTY_MSG));
       return;
     }
     // Per-rule toggles (R25) wait for a Lane A change: SiteContext has no disabledRules option (D-16).

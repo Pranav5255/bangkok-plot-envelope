@@ -22,6 +22,7 @@ export interface PanelView {
   road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
   envelope: Envelope | null;
   rules: Rule[];
+  rulesNote: string | null;
   gis: { far: number; osr: number } | null; // raw GIS attributes of the plot's zone (D-5)
   envelopeNote: string | null;
   buildings: BuildingsView;
