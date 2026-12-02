@@ -87,7 +87,9 @@ export function zoneCategory(code: string): string {
 /** Gazette numbers for a zone code in the given plan; null if the code is unknown in that plan. */
 export function zoneRules(plan: Plan, zoneCode: string): ZoneRules | null {
   const zone = zoneCategory(zoneCode);
-  const row = TABLES[plan]?.[zone];
+  const table = Object.hasOwn(TABLES, plan) ? TABLES[plan] : undefined;
+  // Own keys only: "constructor", "__proto__", "toString" are not zones.
+  const row = table && Object.hasOwn(table, zone) ? table[zone] : undefined;
   if (!row) return null;
   return { zone, ...row, permeablePctOfOpen: 50 };
 }

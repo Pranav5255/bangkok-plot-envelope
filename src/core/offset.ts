@@ -2,18 +2,24 @@
 // (a segment buffer, brief/research/building_control.md "segment-buffer reading"). Unlike a mitred polygon
 // offset this stays correct on concave plots: near a reflex corner the required clearance is a circle.
 //
-// Method: plot minus the union of one buffer per edge. A buffer is the rectangle of half-width d_i around the
+// Method: plot minus the union of one buffer per edge (boolean ops in Clipper's integer arithmetic, 0.1 µm grid,
+// which stays robust where floating-point sweep lines fail on near-collinear strip and cap edges). A buffer is the rectangle of half-width d_i around the
 // segment plus a disc at each end. Discs are polygons that CIRCUMSCRIBE the true circle (every edge is tangent to
 // it), so the approximation only ever removes a little extra area and never leaves a point closer than d_i.
 // Each disc is also tangent to the strip sides of the edges that meet at its vertex, so on straight runs and
 // at convex corners it removes nothing the strips do not already remove (the oracle areas stay exact).
 
-import polygonClipping from "polygon-clipping";
-import type { Geom, MultiPolygon, Polygon } from "polygon-clipping";
+import ClipperLib from "clipper-lib";
+import type { Path, Paths } from "clipper-lib";
 import { signedArea } from "./geometry";
 import type { MultiRing, Ring } from "./types";
 
 type Pt = [number, number];
+
+/** Integer grid: 1 unit = 0.1 µm. */
+const SCALE = 1e7;
+/** Buffers are widened by this, so rounding to the grid (≤ 0.07 µm per step) never leaves a point closer than d_i. */
+const INFLATE_M = 3e-7;
 
 /** Uniform tangent directions per disc (gap 2π/48 → the polygon sits at most 0.21% outside the circle). */
 const DISC_SIDES = 48;
@@ -60,19 +66,28 @@ function normalAngle(a: Pt, b: Pt): number | undefined {
   return Math.atan2(dx, -dy);
 }
 
-const closed = (r: Pt[]): Polygon => [[...r, r[0]]];
+/** Ring in metres → CCW integer path. */
+function toPath(r: Pt[]): Path {
+  const p = r.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
+  return ClipperLib.Clipper.Area(p) < 0 ? p.reverse() : p;
+}
 
-/** Buffers (as polygons) of the edges with d_i > 0: one strip per edge, one disc per vertex with radius max(d_prev, d_next). */
-export function edgeBuffers(plot: Ring, distances: number[]): Polygon[] {
+/** Plot outline as an integer path set (the subject of `subtract`). */
+export function plotPaths(plot: Ring): Paths {
+  return [toPath(plot as Pt[])];
+}
+
+/** Buffers (as paths) of the edges with d_i > 0: one strip per edge, one disc per vertex with radius max(d_prev, d_next). */
+export function edgeBuffers(plot: Ring, distances: number[]): Paths {
   const n = plot.length;
   const d = (i: number) => {
     const v = distances[((i % n) + n) % n];
-    return Number.isFinite(v) && v > 0 ? v : 0;
+    return Number.isFinite(v) && v > 0 ? v + INFLATE_M : 0;
   };
-  const out: Polygon[] = [];
+  const out: Paths = [];
   for (let i = 0; i < n; i++) {
     const s = strip(plot[i], plot[(i + 1) % n], d(i));
-    if (s && d(i) > 0) out.push(closed(s));
+    if (s && d(i) > 0) out.push(toPath(s));
   }
   for (let v = 0; v < n; v++) {
     const prev = v - 1, next = v; // edges (v-1) and v meet at vertex v
@@ -83,30 +98,32 @@ export function edgeBuffers(plot: Ring, distances: number[]): Polygon[] {
       const t = normalAngle(a, b);
       if (t !== undefined) tang.push(t, t + Math.PI, t + Math.PI / 2, t - Math.PI / 2);
     }
-    out.push(closed(discPolygon(plot[v], r, tang)));
+    out.push(toPath(discPolygon(plot[v], r, tang)));
   }
   return out;
 }
 
-/** polygon-clipping MultiPolygon → MultiRing: outer rings only, CCW, closing point dropped, slivers dropped. */
-export function toMultiRing(mp: MultiPolygon): MultiRing {
+/** Integer paths → MultiRing: outer rings only, CCW, slivers dropped. */
+export function toMultiRing(paths: Paths): MultiRing {
   const out: MultiRing = [];
-  for (const poly of mp) {
-    const outer = poly[0];
-    if (!outer) continue;
-    // Holes cannot occur (every removed region touches the plot boundary); any numerical one is negligible.
-    const ring: Ring = outer.slice(0, -1).map((p) => [p[0], p[1]] as Pt);
+  for (const path of paths) {
+    const ring: Ring = path.map((p) => [p.X / SCALE, p.Y / SCALE] as Pt);
     const a = signedArea(ring);
-    if (Math.abs(a) < SLIVER_M2) continue;
-    out.push(a < 0 ? ring.reverse() : ring);
+    // Holes (CW) cannot occur: every removed region touches the plot boundary. A numerical one is negligible.
+    if (a < SLIVER_M2) continue;
+    out.push(ring);
   }
   return out;
 }
 
-/** Plot (or any polygon set) minus the given clip polygons. */
-export function subtract(subject: Geom, clips: Polygon[]): MultiPolygon {
-  if (clips.length === 0) return polygonClipping.union(subject);
-  return polygonClipping.difference(subject, ...clips);
+/** Subject minus the union of the clip paths (non-zero fill; every path is CCW). */
+export function subtract(subject: Paths, clips: Paths): Paths {
+  const c = new ClipperLib.Clipper();
+  c.AddPaths(subject, ClipperLib.PolyType.ptSubject, true);
+  if (clips.length) c.AddPaths(clips, ClipperLib.PolyType.ptClip, true);
+  const out: Paths = [];
+  c.Execute(ClipperLib.ClipType.ctDifference, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return out;
 }
 
 /**
@@ -116,5 +133,5 @@ export function subtract(subject: Geom, clips: Polygon[]): MultiPolygon {
  */
 export function setbackFootprint(plot: Ring, distances: number[]): MultiRing {
   if (plot.length < 3) return [];
-  return toMultiRing(subtract([closed(plot as Pt[])[0]], edgeBuffers(plot, distances)));
+  return toMultiRing(subtract(plotPaths(plot), edgeBuffers(plot, distances)));
 }

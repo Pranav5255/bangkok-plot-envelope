@@ -44,3 +44,11 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Adopted, as requirements: rule citations beside each value; Thai units; share link; parking count; a one-page client report; side-by-side design comparison; unit and sellable-area yield with labelled, editable assumptions.
 - Rejected: a cost or revenue estimate. We have no sourced Bangkok cost or price data, and an unsourced number would undermine the sourced rules.
 - Differentiators we keep: rules from the Thai gazette cited by article; the draft-plan toggle; the height-plane view; condo tiers by road and station distance; BMA right-of-way data.
+
+## D-11: How the envelope is built
+- Setbacks are distances from each plot edge segment (a buffer around every edge, rounded at inside corners), so irregular and concave plots come out right; a mitred polygon offset would cut away legal floor area at reflex corners.
+- The height plane (MR55 ข้อ 44) is applied at each floor's top: a floor is the footprint minus a road-edge buffer of max(road setback, top ÷ 2 − road width).
+- If the high-rise gate (MR33 ข้อ 2) passes, the envelope is a high-rise with 6 m on every edge (MR33 ข้อ 4); if it fails, floors stop below 23 m, side setbacks follow that height class (3 m), allowed floor area stays under 10,000 m², and `highrise-gate` is shown as binding. A class that leaves no footprint falls back to the next lower one (≤ 9 m, 2 m sides).
+- The condo size tier (G56 ข้อ 19(9) and 20(9)) is applied only in zones whose clause has it, 2556 พ.2 and พ.3; the other zones' condo clauses and the draft plan's are not modelled.
+- Not modelled: MR33 ข้อ 2's condition that the frontage road runs on to another public road at least 10 m wide, and setback reductions for blank walls (every façade is assumed to have openings).
+- Boolean geometry uses Clipper (integer arithmetic on a 0.1 µm grid) because a floating-point sweep-line library crashed on the near-collinear edges of a 12-vertex plot.

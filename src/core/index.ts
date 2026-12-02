@@ -19,23 +19,22 @@ export {
 } from "./rules";
 export type { BuildingSize } from "./rules";
 export { setbackFootprint } from "./offset";
+export { computeEnvelope } from "./envelope";
 
-// --- Not built yet: the envelope slicer (T02) and the design generator (T03). ---
+// --- Not built yet: rules list, design generator and checks (A02). ---
 
 const notImplemented = (): never => {
-  throw new Error("not implemented (T02/T03)");
+  throw new Error("not implemented (A02)");
 };
 
 export function applicableRules(_ctx: SiteContext): Rule[] {
   return notImplemented();
 }
 
-export function computeEnvelope(_ctx: SiteContext): Envelope {
-  return notImplemented();
-}
-
-export function generateDesigns(_ctx: SiteContext, _env: Envelope): Design[] {
-  return notImplemented();
+/** R29: no design on a plot with no buildable floor. The generator itself is A02. */
+export function generateDesigns(_ctx: SiteContext, env: Envelope): Design[] {
+  if (env.floors.length === 0) return [];
+  throw new Error("not implemented (A02)");
 }
 
 export function checkDesign(_ctx: SiteContext, _d: Design): Check[] {
