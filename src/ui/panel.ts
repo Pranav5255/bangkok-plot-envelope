@@ -1,6 +1,7 @@
 // Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
-import { plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan } from "../core";
+import { plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan, type Rule } from "../core";
 import { BUILDINGS_CREDIT, ESTIMATED_COLOUR, MEASURED_COLOUR } from "./buildings3d";
+import { RulesSection } from "./rules";
 import type { RoadProps } from "./data";
 import type { Preset } from "./presets";
 import type { SiteResult } from "./site";
@@ -20,6 +21,8 @@ export interface PanelView {
   drawing: boolean;
   road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
   envelope: Envelope | null;
+  rules: Rule[];
+  gis: { far: number; osr: number } | null; // raw GIS attributes of the plot's zone (D-5)
   envelopeNote: string | null;
   buildings: BuildingsView;
 }
@@ -109,6 +112,7 @@ export class Panel {
   private planSel: HTMLSelectElement;
   private banner: HTMLElement;
   private envelope: HTMLElement;
+  private rulesSec = new RulesSection();
   private roadName: HTMLElement;
   private roadWidth: HTMLElement;
   private roadSource: HTMLElement;
@@ -228,6 +232,7 @@ export class Panel {
       h("section", { class: "card" }, h("h2", {}, "Zone"), this.zone, this.warning),
       h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
       h("section", { class: "card" }, h("h2", {}, "Allowed envelope"), this.envelope),
+      this.rulesSec.el,
       h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings (3D)"),
         h("ul", { class: "swatches" },
           swatch(MEASURED_COLOUR, "Measured height (OSM / Overture / Google Open Buildings 2.5D)"),
@@ -282,6 +287,7 @@ export class Panel {
 
     this.renderRoad(v.road);
     this.renderEnvelope(v);
+    this.rulesSec.render(v);
     this.renderLegend(v.buildings);
   }
 

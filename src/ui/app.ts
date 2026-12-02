@@ -1,11 +1,11 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  cleanRing, computeEnvelope, distanceToNearestM, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
-  type BuildingType, type Envelope, type Plan, type Ring, type SiteContext,
+  applicableRules, cleanRing, computeEnvelope, distanceToNearestM, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  type BuildingType, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
 import {
-  loadBuildings, loadPlatforms, loadRoads, loadZones, zonesLoaded,
+  loadBuildings, loadPlatforms, loadRoads, loadZones, gisValues, zonesLoaded,
   type BuildingSet, type LngLat, type LngLatRing, type Platform, type Road, type RoadSet,
 } from "./data";
 import { PlotDrawer, type ChangePhase } from "./draw";
@@ -48,6 +48,7 @@ interface State {
   rowSource: string | null;
   roadNote: string | null;
   station: { name: string; distanceM: number } | null;
+  rules: Rule[];
   envelope: Envelope | null;
   envelopeNote: string | null;
   tilt: "jump" | "ease" | null; // tilt once after the first envelope of a newly set plot
@@ -98,7 +99,7 @@ export function boot() {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
-    lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, envelope: null, envelopeNote: null,
+    lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], envelope: null, envelopeNote: null,
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
   let urlReady = false; // the URL is only written after the boot restore, so an early recompute cannot wipe it
@@ -140,6 +141,8 @@ export function boot() {
     drawing: s.drawing,
     road: roadView(),
     envelope: s.envelope,
+    rules: s.rules,
+    gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
     buildings: buildingsView(),
   });
@@ -254,6 +257,7 @@ export function boot() {
     s.roadNote = null;
     s.station = null;
     s.envelope = null;
+    s.rules = [];
     s.envelopeNote = null;
     let origin: LngLat | null = null;
     if (s.plot && s.plot.length > 0) {
@@ -281,6 +285,9 @@ export function boot() {
         const n = local.length;
         if (ctx.roadEdge != null && Number.isInteger(ctx.roadEdge) && ctx.roadEdge >= 0 && ctx.roadEdge < n
           && row != null && Number.isFinite(row) && row > 0 && ctx.zoneCode) {
+          try {
+            s.rules = applicableRules(ctx as SiteContext);
+          } catch { s.rules = []; }
           try {
             s.envelope = computeEnvelope(ctx as SiteContext);
           } catch (err) {
@@ -436,7 +443,7 @@ export function boot() {
     getState: () => ({
       plot: s.plot ? s.plot.map((p) => [p[0], p[1]]) : null,
       ctx: s.ctx,
-      rules: [],
+      rules: s.rules,
       envelope: s.envelope,
       designs: [],
       checks: {},
