@@ -57,6 +57,7 @@ export interface RoadView {
 
 export interface PanelHandlers {
   onDraw: () => void;
+  onShare: () => string | null; // the share link for the current state, null with no plot
   onType: (t: BuildingType) => void;
   onPlan: (p: Plan) => void;
   onEdge: (edge: number) => void;
@@ -108,6 +109,9 @@ export class Panel {
   private legendDate: HTMLElement;
   private legendHidden: HTMLElement;
   private drawBtn: HTMLButtonElement;
+  private shareBtn: HTMLButtonElement;
+  private shareInput: HTMLInputElement;
+  private shareStatus: HTMLElement;
   private status: HTMLElement;
   private area: HTMLElement;
   private error: HTMLElement;
@@ -205,6 +209,23 @@ export class Panel {
       this.roadNote,
       this.station);
 
+    // Share link (R33, D-13): built on click, never written to the address bar.
+    this.shareBtn = h("button", { type: "button", class: "btn", "data-testid": "share-button" }, "Copy share link") as HTMLButtonElement;
+    this.shareInput = h("input", { type: "text", readonly: "", "aria-label": "Share link", "data-testid": "share-link" }) as HTMLInputElement;
+    this.shareInput.readOnly = true;
+    this.shareInput.addEventListener("focus", () => this.shareInput.select());
+    this.shareStatus = h("p", { class: "hint", role: "status" });
+    this.shareBtn.addEventListener("click", async () => {
+      const link = handlers.onShare();
+      if (!link) return;
+      this.shareInput.value = link;
+      this.shareStatus.textContent = "Select and copy";
+      try {
+        await navigator.clipboard.writeText(link);
+        this.shareStatus.textContent = "Copied";
+      } catch { /* the link is still in the box */ }
+    });
+
     // Presets (R37): one click loads a real plot through the same path as __app.setPlot.
     const presetList = h("div", { class: "presets" }, ...presets.map((p, i) => {
       const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}` }, p.label) as HTMLButtonElement;
@@ -230,6 +251,7 @@ export class Panel {
         h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
         this.status),
       h("section", { class: "card" }, h("h2", {}, "Example plots"), presetList),
+      h("section", { class: "card" }, this.shareBtn, this.shareInput, this.shareStatus),
       h("section", { class: "card" },
         h("div", { class: "field" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
         h("div", { class: "field" }, h("label", { for: "plan-select" }, "Town plan"), this.planSel),
@@ -251,6 +273,8 @@ export class Panel {
   render(v: PanelView) {
     this.drawBtn.textContent = v.drawing ? "Drawing… (Esc to cancel)" : v.hasPlot ? "Redraw plot" : "Draw plot";
     this.drawBtn.disabled = v.drawing;
+    this.shareBtn.disabled = !v.hasPlot;
+    this.shareBtn.title = v.hasPlot ? "" : "Draw a plot first";
     this.planSel.value = v.plan;
     this.typeSel.value = v.type;
     this.banner.hidden = v.plan !== "draft";

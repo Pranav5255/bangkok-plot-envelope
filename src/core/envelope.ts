@@ -6,7 +6,7 @@
 import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
 import { zoneRules } from "./zones";
@@ -27,11 +27,13 @@ const GATE_TIER_M2 = 30_000;
  *  - `height-plane`: the 2 × (road width + distance) cap of MR55 ข้อ 44 is dropped; height is then limited only by
  *    the other rules (the allowed-GFA caps and, below 23 m, the height class).
  *  - `road-setback`: the road edge takes the side setback of its height class instead of MR55 ข้อ 41.
+ *  - `lowrise-height` (type "lowrise" only): the cap that keeps a low-rise below the 23 m high-rise line is dropped,
+ *    and the envelope is the one a condo of the same plot gets (a high-rise where the MR33 ข้อ 2 gate passes).
  * Everything else is mandatory and cannot be switched off: the zone's FAR and OSR are the city plan's own limits
  * (G56 zone clause) and are the point of the tool, so `disabledRules: ["far"]` (or "osr", or any id not listed here)
  * changes nothing. The same goes for the high-rise gate, the size tiers and the MR33 ข้อ 5 FAR ≤ 10 cap.
  */
-export const TOGGLEABLE_RULES = ["highrise-setback", "height-plane", "road-setback"] as const;
+export const TOGGLEABLE_RULES = ["highrise-setback", "height-plane", "road-setback", "lowrise-height"] as const;
 export type ToggleableRule = (typeof TOGGLEABLE_RULES)[number];
 
 /** The toggleable rules switched off in `ctx`; unknown and non-toggleable ids are ignored. */
@@ -55,7 +57,9 @@ interface Scheme {
   fits: (top: number) => boolean; // may a floor with this top be part of the building?
 }
 
-interface Sliced { floors: EnvelopeFloor[]; planeCut: boolean }
+// heightCut: the levels stopped because the next floor's top left the scheme's height class (s.fits), not because
+// the footprint emptied.
+interface Sliced { floors: EnvelopeFloor[]; planeCut: boolean; heightCut: boolean }
 
 /**
  * With the height plane on, the levels end where the plane empties the footprint. With it off nothing in the
@@ -79,11 +83,12 @@ function slice(ctx: SiteContext, s: Scheme, f2f: number, planeOff: PlaneOff | nu
   };
   const floors: EnvelopeFloor[] = [];
   let planeCut = false;
+  let heightCut = false;
   let lastRoad = s.road;
   let sum = 0;
   for (let level = 1; level <= MAX_LEVELS; level++) {
     const top = level * f2f;
-    if (!s.fits(top)) break;
+    if (!s.fits(top)) { heightCut = true; break; }
     if (planeOff && top > planeOff.topM && sum >= planeOff.capM2) break;
     // MR55 ข้อ 44 at the floor's top: top ≤ 2 (W + d)  ⇔  d ≥ top/2 − W.
     const dRoad = planeOff ? s.road : Math.max(s.road, top / 2 - ctx.roadRowM);
@@ -98,7 +103,7 @@ function slice(ctx: SiteContext, s: Scheme, f2f: number, planeOff: PlaneOff | nu
     floors.push({ level, z: (level - 1) * f2f, polygon, area: a });
     sum += a;
   }
-  return { floors, planeCut };
+  return { floors, planeCut, heightCut };
 }
 
 const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors: [], maxHeightM: 0, maxGfaM2: 0, geomGfaM2: 0, binding });
@@ -109,6 +114,8 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  *  - gate fails → floors with top < 23 m, 3 m sides (MR55 ข้อ 50, 9 < H < 23), GFA < 10,000; `highrise-gate` binds.
  *  - If the chosen class leaves no footprint, the next lower class is tried (high → mid → low, where low is
  *    H ≤ 9 m with 2 m sides): a plot too narrow for a tower may still take a smaller building.
+ *  - type "lowrise" never gets the high class (rule `lowrise-height`, DECISIONS D-19): its floors stop at the tallest
+ *    whole floor below 23 m, so none of the high-rise rules (6 m all round, the gate) applies to it.
  * Unknown zone: returns an empty envelope with binding ["zone"] instead of throwing, so the UI can show a message.
  * ctx.disabledRules switches off the rules in TOGGLEABLE_RULES (see there); with none of them off the result is
  * the same as with no disabledRules at all.
@@ -140,6 +147,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const gateFull = highRiseGate({ frontageM, rowM: W, gfaM2: Math.min(farCap, 10 * plotM2) });
   const gateSmall = highRiseGate({ frontageM, rowM: W, gfaM2: Math.min(farCap, GATE_TIER_M2) });
   const highAllowed = gateFull.allowed || gateSmall.allowed;
+  // Low-rise residential means below the 23 m high-rise line (ACT s.4, MR33 ข้อ 1), so the high class is not offered.
+  const lowRiseCap = ctx.type === "lowrise" && !off.has("lowrise-height");
   const gateCapM2 = gateFull.allowed ? Infinity : GATE_TIER_M2;
 
   const tall = (heightM: number, storeys: number) =>
@@ -148,7 +157,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   // Road edge: the MR55 ข้อ 41 setback, or with `road-setback` off the side setback of the class.
   const roadOf = (side: number, sideId: Scheme["sideId"], row41: number): Pick<Scheme, "road" | "roadId"> =>
     off.has("road-setback") ? { road: side, roadId: sideId } : { road: row41, roadId: "road-setback" };
-  if (highAllowed) {
+  if (highAllowed && !lowRiseCap) {
     if (off.has("highrise-setback")) {
       // MR33 ข้อ 4 off: the MR55 ข้อ 50 side setback (3 m, its class above 9 m) and the ข้อ 41 road setback.
       const side = sideSetbackM(HIGH_RISE_M - 1);
@@ -162,7 +171,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
       });
     }
   }
-  const midTop = Math.floor((HIGH_RISE_M - 1e-9) / f2f) * f2f; // highest floor top strictly below 23 m
+  const midTop = lowRiseTopM(f2f); // highest floor top strictly below 23 m
   const lowTop = Math.floor((9 + 1e-9) / f2f) * f2f;           // highest floor top ≤ 9 m
   if (midTop > 9) {
     const side = sideSetbackM(midTop);
@@ -197,9 +206,10 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
       // A mid/low envelope must stay below 10,000 m²: an extra-large building falls under MR33 too.
       limits.push({ id: "highrise-gate", value: BELOW_EXTRA_LARGE_M2 });
     } else if (!off.has("highrise-setback")) {
-      // The gate passed but the 6 m all-round high-rise footprint was empty (the fallback to a lower class): the cap
-      // is kept, because ≥ 10,000 m² would need that 6 m setback (MR33 ข้อ 4); it is labelled `highrise-setback`
-      // (A01 review note 2). With that rule switched off the cap has no reason left and is dropped.
+      // The gate passed but the 6 m all-round high-rise footprint was empty (the fallback to a lower class), or the
+      // type is low-rise: the cap is kept, because ≥ 10,000 m² is extra-large whatever the height and would need that
+      // 6 m setback (MR33 ข้อ 1, ข้อ 4); it is labelled `highrise-setback` (A01 review note 2). With that rule
+      // switched off the cap has no reason left and is dropped.
       limits.push({ id: "highrise-setback", value: BELOW_EXTRA_LARGE_M2 });
     }
     return limits;
@@ -210,7 +220,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   };
 
   let chosen: Scheme | undefined;
-  let sliced: Sliced = { floors: [], planeCut: false };
+  let sliced: Sliced = { floors: [], planeCut: false, heightCut: false };
   for (const s of schemes) {
     const planeOff = off.has("height-plane")
       ? { topM: planeOffTop(), capM2: Math.min(...capLimits(s.kind === "high").map((l) => l.value)) }
@@ -238,7 +248,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     return emptyEnvelope([...new Set(binding)]);
   }
 
-  const { floors, planeCut } = sliced;
+  const { floors, planeCut, heightCut } = sliced;
   const geomGfaM2 = floors.reduce((s, f) => s + f.area, 0);
   const isHigh = chosen.kind === "high";
 
@@ -250,6 +260,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const binding = new Set(limits.filter((l) => l.value <= maxGfaM2 + 1e-6).map((l) => l.id));
   if (!highAllowed) binding.add("highrise-gate"); // the gate capped the height even if the GFA cap does not bind
   if (planeCut && maxGfaM2 >= geomGfaM2 - 1e-6) binding.add("height-plane");
+  // The low-rise cap stopped the floors below 23 m (not the ≤ 9 m class, whose 2 m sides end it at 9 m).
+  if (lowRiseCap && heightCut && chosen.kind === "mid") binding.add("lowrise-height");
 
   const top = floors[floors.length - 1];
   return {
