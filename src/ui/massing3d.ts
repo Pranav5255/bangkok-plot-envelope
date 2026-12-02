@@ -22,7 +22,7 @@ export const ENVELOPE_COLOUR = 0x7b4fc9; // violet, as before (D-17)
 export const DESIGN_COLOUR = 0xf2711c; // orange, brighter than D-17's burnt orange so it still reads orange under the violet
 const ENVELOPE_OPACITY = 0.2;
 const ENVELOPE_EDGE = 0x4b2a8f;
-const DESIGN_LINE = 0xb8500f; // a little darker than the lit walls: floors read up close, no hatching from afar
+const DESIGN_LINE_SHADE = 0.9; // floor lines: the wall's own shade, 10% darker
 /** The design is drawn this far inside its real outline, and its roof this far down, so no design face can lie in an envelope face. */
 export const DESIGN_INSET_M = 0.25;
 const DESIGN_ROOF_DROP_M = 0.1;
@@ -287,30 +287,45 @@ function segDist(p: Pt, a: Pt, b: Pt): number {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
-/** Thin lines round the design at every floor level between its bottom and its roof. */
-function floorLines(slabs: { z: number; polygon: MultiRing }[], bottom: number, roof: number): THREE.BufferGeometry {
-  const pos: number[] = [];
+/**
+ * Thin lines round the design at every floor level between its bottom and its roof. Each segment takes the colour
+ * of the wall it lies on, a little darker (DESIGN_LINE_SHADE), so the floors read up close but the many near-parallel
+ * one-pixel lines do not alias into hatching from afar.
+ */
+function floorLines(slabs: { z: number; polygon: MultiRing }[], bottom: number, roof: number, colour: number): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [];
+  const base = new THREE.Color(colour);
   for (const s of slabs) {
     if (s.z <= bottom + 1e-6 || s.z >= roof - 1e-6) continue;
     for (const r of s.polygon) {
       for (let k = 0; k < r.length; k++) {
         const p = r[k], q = r[(k + 1) % r.length];
+        const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1;
+        const c = shade(dy / l, -dx / l, 0) * DESIGN_LINE_SHADE; // CCW ring: the wall faces right of p→q
         pos.push(p[0], p[1], s.z, q[0], q[1], s.z);
+        for (let i = 0; i < 2; i++) col.push(base.r * c, base.g * c, base.b * c);
       }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   return g;
 }
 
 const key = (o: unknown) => JSON.stringify(o);
 
 /**
- * The custom layer. Draw order inside it: the opaque design (writes depth, pushed back slightly with polygonOffset
- * so its floor lines sit on top), its floor lines, then the translucent envelope (depthWrite off, depth test on,
- * pulled forward with polygonOffset), then the envelope's edges. MapLibre's context buildings share the depth
- * buffer ("3d" rendering mode), so they hide what stands behind them and nothing on the plot is drawn through.
+ * The custom layer. Draw order inside it:
+ *  1. the opaque design (writes depth, pushed back with polygonOffset so its floor lines sit on it), its floor lines;
+ *  2. the envelope into the depth buffer only (no colour), pushed back a little with polygonOffset;
+ *  3. the envelope's colour, translucent, depth test LEQUAL against step 2, so only its nearest surface is tinted:
+ *     where an L's two arms overlap on screen the tint does not double, and no inner face shows;
+ *  4. the envelope's edges: they lie on the faces, which step 2 pushed back, so edges on visible faces pass and edges
+ *     behind the solid fail. Only the visible silhouette and creases are drawn, never a back edge seen through it.
+ * The design is pushed back further than the envelope and stands 0.25 m inside it, so the envelope always wins over
+ * it. MapLibre's context buildings share the depth buffer ("3d" rendering mode), so they hide what stands behind
+ * them and nothing on the plot is drawn through.
  */
 export class MassingLayer implements CustomLayerInterface {
   readonly id = "massing";
@@ -331,15 +346,18 @@ export class MassingLayer implements CustomLayerInterface {
   private readonly m = new THREE.Matrix4();
   private readonly local = new THREE.Matrix4();
 
+  private readonly envelopeDepthMat = new THREE.MeshBasicMaterial({
+    colorWrite: false, depthWrite: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  });
   private readonly envelopeMat = new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, opacity: ENVELOPE_OPACITY, depthWrite: false, side: THREE.FrontSide,
-    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    vertexColors: true, transparent: true, opacity: ENVELOPE_OPACITY, depthWrite: false, depthFunc: THREE.LessEqualDepth,
+    side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   });
   private readonly envelopeEdgeMat = new THREE.LineBasicMaterial({ color: ENVELOPE_EDGE, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly designMat = new THREE.MeshBasicMaterial({
-    vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4,
   });
-  private readonly designLineMat = new THREE.LineBasicMaterial({ color: DESIGN_LINE });
+  private readonly designLineMat = new THREE.LineBasicMaterial({ vertexColors: true });
 
   constructor(map: MlMap) {
     this.map = map;
@@ -365,7 +383,7 @@ export class MassingLayer implements CustomLayerInterface {
     for (const g of [this.envelopeGroup, this.designGroup]) {
       for (const c of g.children) (c as THREE.Mesh | THREE.LineSegments).geometry.dispose();
     }
-    for (const m of [this.envelopeMat, this.envelopeEdgeMat, this.designMat, this.designLineMat]) m.dispose();
+    for (const m of [this.envelopeDepthMat, this.envelopeMat, this.envelopeEdgeMat, this.designMat, this.designLineMat]) m.dispose();
     this.renderer.dispose();
     this.renderer = null;
   }
@@ -407,12 +425,14 @@ export class MassingLayer implements CustomLayerInterface {
       const g = plane || bands.length === 1
         ? envelopeGeometry(bands[0].polygon, top, plane, ENVELOPE_COLOUR, bands[0].z0)
         : solidGeometry(bands, ENVELOPE_COLOUR);
+      const depth = new THREE.Mesh(g, this.envelopeDepthMat);
+      depth.renderOrder = 2;
       const mesh = new THREE.Mesh(g, this.envelopeMat);
-      mesh.renderOrder = 2;
+      mesh.renderOrder = 3;
       // Edges only where the faces meet at more than 20°: the silhouette and real creases, never a seam inside a face.
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), this.envelopeEdgeMat);
-      edges.renderOrder = 3;
-      this.envelopeGroup.add(mesh, edges);
+      edges.renderOrder = 4;
+      this.envelopeGroup.add(depth, mesh, edges);
     }
     performance.measure("massing:envelope", { start: t0 }); // timing only, read by perf checks
     this.map.triggerRepaint();
@@ -433,7 +453,7 @@ export class MassingLayer implements CustomLayerInterface {
       roof.z1 = Math.max(roof.z0 + 0.01, roof.z1 - DESIGN_ROOF_DROP_M);
       const mesh = new THREE.Mesh(solidGeometry(bands, DESIGN_COLOUR), this.designMat);
       mesh.renderOrder = 0;
-      const lines = new THREE.LineSegments(floorLines(inset, bands[0].z0, roof.z1), this.designLineMat);
+      const lines = new THREE.LineSegments(floorLines(inset, bands[0].z0, roof.z1, DESIGN_COLOUR), this.designLineMat);
       lines.renderOrder = 1;
       this.designGroup.add(mesh, lines);
     }
