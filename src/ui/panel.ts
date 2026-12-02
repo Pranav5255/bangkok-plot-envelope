@@ -103,6 +103,7 @@ export class Panel {
   private roadBody: HTMLElement;
   private roadEmpty: HTMLElement;
   private edgeKey = "";
+  private shownOverride: number | null = null;
 
   constructor(root: HTMLElement, handlers: PanelHandlers) {
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
@@ -140,7 +141,7 @@ export class Panel {
     this.roadSource = h("span", { class: "row-src", "data-testid": "road-width-source" });
     this.widthInput = h("input", {
       type: "number", min: "1", step: "0.5", inputmode: "decimal", id: "road-width-input", "data-testid": "road-width-input",
-      placeholder: "type to override",
+      placeholder: "e.g. 12",
     }) as HTMLInputElement;
     this.widthMsg = h("p", { class: "alert", role: "alert", hidden: "" });
     const apply = () => {
@@ -273,8 +274,12 @@ export class Panel {
     }
     this.edgeSel.value = r.roadEdge == null ? "" : String(r.roadEdge);
 
-    // Keep what the user is typing; otherwise show the override (or nothing).
-    if (document.activeElement !== this.widthInput) this.widthInput.value = r.override != null ? String(r.override) : "";
+    // Keep what the user is typing, unless the override changed underneath it (applied, or cleared by a new plot).
+    if (document.activeElement !== this.widthInput || r.override !== this.shownOverride) {
+      this.widthInput.value = r.override != null ? String(r.override) : "";
+      if (r.override !== this.shownOverride) this.widthMsg.hidden = true;
+    }
+    this.shownOverride = r.override;
 
     this.roadNote.hidden = !r.note;
     this.roadNote.textContent = r.note ?? "";

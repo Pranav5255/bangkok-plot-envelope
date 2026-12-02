@@ -254,7 +254,7 @@ export function boot() {
     }
   }
 
-  /** A new or reshaped plot. A changed vertex count (or a fresh drawing) drops the edge pick and the typed width. */
+  /** A new or reshaped plot. A changed vertex count or a fresh drawing drops the edge pick and the typed width. */
   function plotChanged(ring: LngLatRing | null, fresh: boolean) {
     const countChanged = (ring?.length ?? 0) !== (s.plot?.length ?? 0);
     if (fresh || countChanged) {
@@ -262,7 +262,7 @@ export function boot() {
       s.pickedEdge = null;
       s.lastRoad = null;
     }
-    if (fresh) s.rowOverrideM = null;
+    if (fresh || countChanged) s.rowOverrideM = null;
     s.plot = ring;
   }
 
