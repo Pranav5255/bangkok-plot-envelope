@@ -59,6 +59,11 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Not modelled: MR33 ข้อ 2's condition that the frontage road runs on to another public road at least 10 m wide, and setback reductions for blank walls (every façade is assumed to have openings).
 - Boolean geometry uses Clipper (integer arithmetic on a 0.1 µm grid) because a floating-point sweep-line library crashed on the near-collinear edges of a 12-vertex plot.
 
+## D-13: Frontage road = the plot edge with the smallest gap to the boundary of a roughly parallel public road
+- Chosen: the frontage road is the plot edge with the smallest gap to the boundary of a roughly parallel (≤ 25°) public road, within 30 m. The gap is the distance from the edge midpoint to the road centreline, minus half the right-of-way. The user can pick another edge. A picked edge with no road found keeps the previous width, labelled 'carried over', until the user types one. A plot with no road anywhere computes nothing. Right-of-way comes from the BMA registry, then OSM lanes × 3.5 m, then a class default (D-3). The panel always shows which source was used, and a typed width overrides it, labelled as the user's.
+- For a picked edge with no parallel road, the nearest road segment within 60 m at any angle is used. A new drawing, or a plot with a different number of corners, clears the picked edge and the typed width.
+- Rejected: snapping to the nearest road at any angle. On corner plots it picks the side soi.
+
 ## D-14: How designs are generated and checked
 - Two designs are cut from the envelope: a "Full-plate slab" uses the largest ground plate that still leaves the required open space (the stricter of the building-control and city-plan minimums), and a "Slender tower" uses about half that plate and climbs higher; when a size tier or the 9,999 m² cap allows less floor area than one such plate, the slab plate shrinks to the allowed GFA so both designs still fit; each floor is the plate intersected with that envelope floor, stacked until the allowed floor area, and a design that fails any check after its top floors are dropped is not shown.
 - Permeable ground is checked against 50% of the open space the design actually leaves (G56 "ร้อยละห้าสิบของพื้นที่ว่าง"), and the generator lays out 60% of it.

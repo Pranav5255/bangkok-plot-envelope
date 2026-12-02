@@ -1,4 +1,4 @@
-// Baked site data (D-7). Zones only in this step; roads and buildings arrive with B02.
+// Baked site data (D-7): zones, roads and platforms. Buildings arrive with B03.
 import type * as GeoJSON from "geojson"; // ships with maplibre-gl (its own types depend on it)
 import type { Plan } from "../core";
 
@@ -82,3 +82,96 @@ export function loadZones(plan: Plan): Promise<ZoneSet> {
 
 export const zonesLoaded = (plan: Plan): ZoneSet | null => loaded[plan] ?? null;
 export const bakeBoxes = (): BakeBox[] | null => boxes;
+
+// --- Roads and platforms (B02). Loaded once at boot, next to the 2556 zones. ---
+
+export type RowSource = "bma" | "osm_lanes" | "class_default";
+
+export interface RoadProps {
+  name: string | null;
+  name_th: string | null;
+  class: string;
+  row_m: number | null;
+  row_source: RowSource;
+  osm_id: number | string | null;
+  bma_name: string | null;
+}
+
+export interface Road {
+  id: number; // index in the file, used to highlight the feature
+  props: RoadProps;
+  coords: LngLatRing; // LineString vertices
+  bbox: [number, number, number, number];
+  feature: GeoJSON.Feature<GeoJSON.LineString>;
+}
+
+export interface Platform { name: string; nameTh: string | null; kind: string; ref: string | null; ring: LngLatRing }
+
+export interface RoadSet {
+  roads: Road[];
+  geojson: GeoJSON.FeatureCollection;
+  /** BMA registry names whose rows disagree (meta.registry_conflicts): name → every width listed. */
+  conflicts: Map<string, number[]>;
+}
+
+let roadsP: Promise<RoadSet> | null = null;
+let platformsP: Promise<Platform[]> | null = null;
+
+async function getJson(file: string): Promise<GeoJSON.FeatureCollection> {
+  const res = await fetch(base + file);
+  if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+  return (await res.json()) as GeoJSON.FeatureCollection;
+}
+
+/** Public roads (LineStrings) with right-of-way and its source (D-3). Shared promise; a failed load can be retried. */
+export function loadRoads(): Promise<RoadSet> {
+  if (!roadsP) {
+    roadsP = getJson("roads.geojson").then((fc) => {
+      const roads: Road[] = [];
+      fc.features.forEach((f, id) => {
+        if (f.geometry?.type !== "LineString" || f.geometry.coordinates.length < 2) return;
+        const coords = f.geometry.coordinates.map((p) => [p[0], p[1]] as LngLat);
+        const p = (f.properties ?? {}) as Partial<RoadProps>;
+        const props: RoadProps = {
+          name: p.name ?? null, name_th: p.name_th ?? null, class: p.class ?? "road",
+          row_m: typeof p.row_m === "number" && Number.isFinite(p.row_m) && p.row_m > 0 ? p.row_m : null,
+          row_source: p.row_source ?? "class_default", osm_id: p.osm_id ?? null, bma_name: p.bma_name ?? null,
+        };
+        f.properties = { ...f.properties, _i: id };
+        roads.push({ id, props, coords, bbox: bboxOf(coords), feature: f as GeoJSON.Feature<GeoJSON.LineString> });
+      });
+      const conflicts = new Map<string, number[]>();
+      const meta = (fc as { meta?: { registry_conflicts?: { entries?: { name?: string; row?: number }[] }[] } }).meta;
+      for (const c of meta?.registry_conflicts ?? []) {
+        const rows = [...new Set((c.entries ?? []).map((e) => e.row).filter((r): r is number => typeof r === "number"))].sort((a, b) => a - b);
+        for (const e of c.entries ?? []) if (e.name) conflicts.set(e.name, rows);
+      }
+      return { roads, geojson: fc, conflicts };
+    });
+    roadsP.catch(() => { roadsP = null; });
+  }
+  return roadsP;
+}
+
+/** BTS/MRT platforms. Polygons are platform outlines; a Point becomes a 1-point ring (CONTRACT distanceToNearestM). */
+export function loadPlatforms(): Promise<Platform[]> {
+  if (!platformsP) {
+    platformsP = getJson("platforms.geojson").then((fc) => {
+      const all: Platform[] = [];
+      for (const f of fc.features) {
+        const p = f.properties ?? {};
+        const g = f.geometry;
+        const base = { name: String(p.name ?? "unnamed station"), nameTh: p.name_th ?? null, kind: String(p.kind ?? "platform"), ref: p.ref ?? null };
+        if (g?.type === "Polygon" && g.coordinates[0]?.length) all.push({ ...base, ring: openRing(g.coordinates[0]) });
+        else if (g?.type === "MultiPolygon") {
+          for (const poly of g.coordinates) if (poly[0]?.length) all.push({ ...base, ring: openRing(poly[0]) });
+        } else if (g?.type === "Point") all.push({ ...base, ring: [[g.coordinates[0], g.coordinates[1]]] });
+      }
+      // A station node stands in only for a station whose platform outline is not in the data.
+      const outlined = new Set(all.filter((x) => x.kind === "platform").map((x) => x.ref ?? x.name));
+      return all.filter((x) => x.kind === "platform" || !outlined.has(x.ref ?? x.name));
+    });
+    platformsP.catch(() => { platformsP = null; });
+  }
+  return platformsP;
+}
