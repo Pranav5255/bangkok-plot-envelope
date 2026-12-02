@@ -14,7 +14,7 @@ Baked 2026-12-02 (UTC date; this is the `meta.fetched` value in every file). Eve
 | File | Source | Licence | Features | Size |
 |---|---|---|---|---|
 | `zones-2556.geojson` | BMA GIS `GI_Platform/BMAGI_Planing/MapServer/1` (2556 plan, in force), every polygon that intersects a box | BMA open GIS service. No licence is stated; attribution to กรุงเทพมหานคร | 20 | 0.11 MB |
-| `zones-draft.geojson` | BMA GIS `Plan4BKK/ร่างผังเมืองรวมกรุงเทพมหานคร_ปิดประกาศ90วัน_20260818/MapServer/7` (draft 4th revision, not in force) | as above | 64 (25 have `code` null: roads, water, planned roads, FAR 0) | 0.51 MB |
+| `zones-draft.geojson` | BMA GIS `Plan4BKK/ร่างผังเมืองรวมกรุงเทพมหานคร_ปิดประกาศ90วัน_20260818/MapServer/7` (draft 4th revision, not in force) | as above | 64 (42 have `code` null: roads, water, planned roads, FAR 0) | 0.51 MB |
 | `roads.geojson` | OSM through Overpass (`maps.mail.ru` mirror, OSM base 2026-12-02T19:01Z). ROW from the BMA road registry `ROAD/ROAD_BMA/MapServer/0,1,2` | Geometry and tags: ODbL 1.0 © OpenStreetMap contributors. ROW values: BMA (as above) | 1,404 | 0.60 MB |
 | `platforms.geojson` | OSM through Overpass: `railway=platform` ways and `railway=station` nodes | ODbL 1.0 © OpenStreetMap contributors | 8 platforms + 4 stations (On Nut E9, Phra Khanong E8, Bang Chak E10, Phrom Phong E5) | 0.004 MB |
 | `buildings.geojson` | Overture Maps buildings, release 2026-11-18.0, read with DuckDB from the S3 GeoParquet | ODbL 1.0 for OSM-derived features; CDLA-Permissive 2.0 for the others. © OpenStreetMap contributors, Overture Maps Foundation | 17,999 | 6.41 MB |
@@ -58,7 +58,7 @@ The registry is not a legal survey. The UI should keep the source visible and al
 - `kind` is "platform" or "station". The legal 500 m distance runs from the platform edge (ข้อ 37), so use the platform polygons, not the station points.
 
 ## Buildings (D-8)
-17,999 Overture footprints intersect the two boxes. 10,707 come from OSM; 7,292 come from other sources (mostly ML footprints).
+17,999 Overture footprints intersect the two boxes. 11,007 come from OSM; 6,992 come from other sources (mostly ML footprints).
 
 | height_source | Rule | Count | Share |
 |---|---|---|---|
