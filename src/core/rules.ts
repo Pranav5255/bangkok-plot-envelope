@@ -1,0 +1,131 @@
+// Building-control and city-plan helpers. Boundary inclusivity follows the Thai text:
+// "ไม่น้อยกว่า" = ≥, "ไม่เกิน" = ≤, "เกิน" = >, "ไม่ถึง" = <, "ตั้งแต่ … ขึ้นไป" = ≥.
+//
+// Sources (text in brief/research/sources/ and brief/research/building_control.md):
+//   MR55 = กฎกระทรวง ฉบับที่ 55 (2543) as amended  https://download.asa.or.th/03media/04law/cba/mr/mr43-55-upd68.pdf
+//   MR33 = กฎกระทรวง ฉบับที่ 33 (2535) as amended  https://download.asa.or.th/03media/04law/cba/mr/mr35-33-upd69.pdf
+//   BKK  = ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544  https://download.asa.or.th/03media/04law/cba/bb/bb44-03.pdf
+//   G56  = กฎกระทรวงให้ใช้บังคับผังเมืองรวมกรุงเทพมหานคร พ.ศ. 2556  https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf
+
+import type { BuildingType, ZoneRules } from "./types";
+
+export interface BuildingSize { storeys: number; heightM: number; floorAreaM2: number; isHouse: boolean }
+
+/** High-rise threshold: 23.00 m (Building Control Act s.4; MR33). */
+export const HIGH_RISE_M = 23;
+
+/** MR55 ข้อ 1: "large building" = total or any floor > 2,000 m², or height ≥ 15 m with area > 1,000 m². */
+export function isLargeBuilding(b: { heightM: number; floorAreaM2: number }): boolean {
+  return b.floorAreaM2 > 2000 || (b.heightM >= 15 && b.floorAreaM2 > 1000);
+}
+
+/**
+ * Road setback, metres from the road boundary (= the plot's road edge).
+ * MR55 ข้อ 41 (mr55.txt:361-370), repeated in BKK ข้อ 50:
+ *   - any building on a road W < 6 m: ≥ 3 m from the centreline → 3 − W/2 from the boundary;
+ *   - buildings > 2 storeys or > 8 m (BKK ข้อ 50 adds large buildings):
+ *       W < 10: ≥ 6 m from the centreline → 6 − W/2;  10 ≤ W ≤ 20: W/10;  W > 20: 2 m.
+ *   - BKK ข้อ 50 exempts houses ≤ 3 storeys or ≤ 10 m, with area ≤ 1,000 m², from that second tier.
+ * Centreline distances become max(0, c − W/2).
+ */
+export function roadSetbackM(rowM: number, b: BuildingSize): number {
+  const w = Math.max(0, rowM);
+  let d = 0;
+  if (w < 6) d = Math.max(d, 3 - w / 2);
+  const tall = b.storeys > 2 || b.heightM > 8 || isLargeBuilding(b);
+  const houseExempt = b.isHouse && (b.storeys <= 3 || b.heightM <= 10) && b.floorAreaM2 <= 1000;
+  if (tall && !houseExempt) {
+    if (w < 10) d = Math.max(d, 6 - w / 2);
+    else if (w <= 20) d = Math.max(d, w / 10);
+    else d = Math.max(d, 2);
+  }
+  return Math.max(0, d);
+}
+
+/**
+ * Side and rear setback for walls with openings (façades are assumed to have them, CONTRACT "Envelope semantics").
+ * MR55 ข้อ 50 (mr55.txt:446-450): H ≤ 9 → 2 m; 9 < H < 23 → 3 m. MR33 ข้อ 4 (mr33.txt:76-78): H ≥ 23 → 6 m.
+ */
+export function sideSetbackM(heightM: number): number {
+  if (heightM <= 9) return 2;
+  if (heightM < HIGH_RISE_M) return 3;
+  return 6;
+}
+
+/**
+ * MR33 ข้อ 2 (mr33.txt:62-69): land for a high-rise / extra-large building needs one side ≥ 12.00 m on a public road
+ * with ROW ≥ 10.00 m (GFA ≤ 30,000 m²) or ≥ 18.00 m (GFA > 30,000 m²).
+ */
+export function highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number }): { allowed: boolean; reason: string } {
+  const needRow = a.gfaM2 > 30_000 ? 18 : 10;
+  const tier = a.gfaM2 > 30_000 ? "over 30,000 m²" : "up to 30,000 m²";
+  const okFront = a.frontageM >= 12;
+  const okRow = a.rowM >= needRow;
+  if (okFront && okRow) {
+    return { allowed: true, reason: `Road frontage ${fmt(a.frontageM)} m ≥ 12 m on a ${fmt(a.rowM)} m road (≥ ${needRow} m for ${tier}), MR33 ข้อ 2.` };
+  }
+  const why: string[] = [];
+  if (!okFront) why.push(`road frontage ${fmt(a.frontageM)} m is under 12 m`);
+  if (!okRow) why.push(`the road's right-of-way ${fmt(a.rowM)} m is under ${needRow} m (required for ${tier})`);
+  return { allowed: false, reason: `High-rise not allowed: ${why.join(" and ")} (MR33 ข้อ 2).` };
+}
+
+/**
+ * MR55 ข้อ 44 (mr55.txt:382-385): height at any point ≤ 2 × the horizontal distance to the far boundary of the road.
+ * The far boundary is rowM beyond the plot's road edge, so H ≤ 2 (rowM + d).
+ */
+export function heightPlaneMaxM(distFromRoadEdgeM: number, rowM: number): number {
+  return 2 * (rowM + distFromRoadEdgeM);
+}
+
+const isResidential = (t: BuildingType) => t === "condo" || t === "lowrise";
+
+/**
+ * Building-control open space, both bases; the stricter binds (DECISIONS D-6).
+ *   MR55 ข้อ 33 (mr55.txt:286-291): residential ≥ 30/100, other ≥ 10/100 of the largest floor.
+ *   BKK ข้อ 52(1)(2): residential ≥ 30/100, other ≥ 10/100 of the land area.
+ * Ties report BKK ข้อ 52.
+ */
+export function openSpaceRequired(
+  type: BuildingType, plotAreaM2: number, largestFloorM2: number,
+): { byFloorM2: number; byLandM2: number; requiredM2: number; binding: "MR55 ข้อ 33" | "BKK ข้อ 52" } {
+  const pct = isResidential(type) ? 30 : 10;
+  const byFloorM2 = (pct * largestFloorM2) / 100;
+  const byLandM2 = (pct * plotAreaM2) / 100;
+  const floorBinds = byFloorM2 > byLandM2;
+  return {
+    byFloorM2, byLandM2,
+    requiredM2: floorBinds ? byFloorM2 : byLandM2,
+    binding: floorBinds ? "MR55 ข้อ 33" : "BKK ข้อ 52",
+  };
+}
+
+/**
+ * City-plan open space (G56 ข้อ 4 definition of OSR): min open = OSR% × GFA actually built;
+ * permeable planting ≥ permeablePctOfOpen% of that (every G56 zone clause: 50%).
+ */
+export function zoningOpenSpace(r: Pick<ZoneRules, "osrPct" | "permeablePctOfOpen">, gfaM2: number): { minOpenM2: number; minPermeableM2: number } {
+  const g = Math.max(0, gfaM2);
+  const minOpenM2 = (r.osrPct * g) / 100;
+  return { minOpenM2, minPermeableM2: (r.permeablePctOfOpen * minOpenM2) / 100 };
+}
+
+/** G56 station radius: "ภายในระยะ ๕๐๐ เมตร" from the platform edge (G56 ข้อ 37), inclusive. */
+export const STATION_RADIUS_M = 500;
+
+/**
+ * Condo (อาคารอยู่อาศัยรวม) size tier, G56 ข้อ 20(9) (พ.3; ข้อ 19(9) is identical for พ.2):
+ *   GFA ≤ 5,000: allowed anywhere;
+ *   5,000 < GFA ≤ 10,000: ROW ≥ 16 m or within 500 m of a platform;
+ *   GFA > 10,000: ROW ≥ 30 m or within 500 m of a platform.
+ * maxGfaM2 is the largest GFA this site may have (Infinity = no city-plan cap).
+ */
+export function condoTier(gfaM2: number, rowM: number, stationDistanceM: number | null): { allowed: boolean; maxGfaM2: number } {
+  const nearStation = stationDistanceM !== null && stationDistanceM <= STATION_RADIUS_M;
+  const maxGfaM2 = nearStation || rowM >= 30 ? Infinity : rowM >= 16 ? 10_000 : 5_000;
+  return { allowed: gfaM2 <= maxGfaM2, maxGfaM2 };
+}
+
+function fmt(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+}
