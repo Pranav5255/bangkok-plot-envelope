@@ -248,6 +248,7 @@ export class MassingLayer implements CustomLayerInterface {
     const k = key([origin, slabs]);
     if (k === this.envelopeKey) return;
     this.envelopeKey = k;
+    const t0 = performance.now();
     if (origin) this.origin = origin;
     this.clear(this.envelopeGroup);
     const bands = mergeBands(slabs);
@@ -259,6 +260,7 @@ export class MassingLayer implements CustomLayerInterface {
       edges.renderOrder = 3;
       this.envelopeGroup.add(mesh, edges);
     }
+    performance.measure("massing:envelope", { start: t0 }); // timing only, read by perf checks
     this.map.triggerRepaint();
   }
 
