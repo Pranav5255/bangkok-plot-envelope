@@ -3,6 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 const PORT = Number(process.env.PORT || 4173);
 export default defineConfig({
   testDir: "tests/req",
+  // 3D on SwiftShader is CPU-bound; parallel lanes ran 16 headless browsers on 10 cores (load ~20) and timing tests
+  // flaked. Two workers per run keeps the machine responsive. Override with PW_WORKERS.
+  workers: Number(process.env.PW_WORKERS || 2),
   // Keep artefacts in a subfolder: Playwright empties its outputDir, which would delete test-results/oracle.xml.
   outputDir: "test-results/req-artifacts",
   reporter: [["list"], ["junit", { outputFile: "test-results/req.xml" }]],
