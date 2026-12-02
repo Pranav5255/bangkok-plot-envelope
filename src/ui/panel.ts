@@ -456,11 +456,14 @@ export class YieldPanel {
       return { input, msg, field: h("div", { class: "field" }, h("label", { for: id }, label), input) };
     };
     const e = mk("assumption-efficiency", "Efficiency (% of GFA sellable)", { min: "1", max: "100", step: "1" });
-    const s = mk("assumption-unit-size", "Average unit size (m²)", { min: "1", step: "1" });
+    const s = mk("assumption-unit-size", "Average unit size (m²)", { min: "0", step: "any" });
     this.eff = e.input; this.size = s.input; this.effMsg = e.msg; this.sizeMsg = s.msg;
     const wire = (input: HTMLInputElement, msg: HTMLElement, fn: (n: number) => string | null) => {
+      let handled: string | null = null;
       const apply = () => {
         const raw = input.value.trim();
+        if (raw === handled) return; // Enter then blur/change must not recompute twice
+        handled = raw;
         const n = Number(raw);
         const err = raw === "" ? "Type a number." : fn(n);
         msg.hidden = !err;
@@ -469,7 +472,12 @@ export class YieldPanel {
         if (err) input.dataset.invalid = "true"; else delete input.dataset.invalid;
       };
       input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") apply(); });
+      input.addEventListener("input", () => { handled = null; });
       input.addEventListener("change", apply);
+      input.addEventListener("blur", () => {
+        apply();
+        if (input.dataset.invalid) { input.value = input.dataset.lastValid ?? ""; handled = null; delete input.dataset.invalid; }
+      });
     };
     wire(this.eff, this.effMsg, handlers.onEfficiency);
     wire(this.size, this.sizeMsg, handlers.onUnitSize);
@@ -482,12 +490,14 @@ export class YieldPanel {
   }
 
   render(v: YieldView) {
-    // Keep what the user is typing while the field has focus and is flagged invalid; otherwise show the applied value.
+    // Remember the applied value; a rejected entry is reset to it on blur. While invalid input is still being edited, leave it.
+    this.eff.dataset.lastValid = String(v.efficiencyPct);
+    this.size.dataset.lastValid = String(v.avgUnitM2);
     if (!this.eff.dataset.invalid) this.eff.value = String(v.efficiencyPct);
     if (!this.size.dataset.invalid) this.size.value = String(v.avgUnitM2);
     this.list.replaceChildren(...v.designs.map((d) => h("p", { class: "yield-row" },
       h("strong", {}, `${d.name}: `),
-      h("span", { "data-testid": `yield-nsa-${d.id}` }, `${yfmt.format(d.nsaM2)} m² sellable (assumed)`), " · ",
-      h("span", { "data-testid": `yield-units-${d.id}` }, `${yfmt.format(d.units)} units (assumed)`))));
+      h("span", { "data-testid": `yield-nsa-${d.id}` }, `${yfmt.format(d.nsaM2)} m² sellable (assumed)`),
+      ...(d.units > 0 ? [" · ", h("span", { "data-testid": `yield-units-${d.id}` }, `${yfmt.format(d.units)} units (assumed)`)] : []))));
   }
 }

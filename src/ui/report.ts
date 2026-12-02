@@ -77,7 +77,7 @@ export class Report {
       const checks = v.checks[d.id] ?? [];
       const box = h("div", { class: "rblock", "data-testid": `report-design-${d.id}` }, h("h2", {}, d.name),
         h("p", {}, `GFA ${fmt1.format(d.gfa)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.parking} parking`),
-        h("p", { "data-testid": `report-yield-${d.id}` }, `${fmt1.format(d.nsaM2)} m² sellable (assumed) · ${d.units} units (assumed)`));
+        h("p", { "data-testid": `report-yield-${d.id}` }, `${fmt1.format(d.nsaM2)} m² sellable (assumed)${d.units > 0 ? ` · ${d.units} units (assumed)` : ""}`));
       for (const c of checks) {
         const m = MARK[String(c.pass)];
         box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}` },
