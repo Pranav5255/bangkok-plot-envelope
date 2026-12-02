@@ -7,7 +7,8 @@
 //   BKK  = ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544  https://download.asa.or.th/03media/04law/cba/bb/bb44-03.pdf
 //   G56  = กฎกระทรวงให้ใช้บังคับผังเมืองรวมกรุงเทพมหานคร พ.ศ. 2556  https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf
 
-import type { BuildingType, ZoneRules } from "./types";
+import type { BuildingType, Plan, ZoneRules } from "./types";
+import { zoneCategory } from "./zones";
 
 export interface BuildingSize { storeys: number; heightM: number; floorAreaM2: number; isHouse: boolean }
 
@@ -125,6 +126,50 @@ export function condoTier(gfaM2: number, rowM: number, stationDistanceM: number 
   const maxGfaM2 = nearStation || rowM >= 30 ? Infinity : rowM >= 16 ? 10_000 : 5_000;
   return { allowed: gfaM2 <= maxGfaM2, maxGfaM2 };
 }
+
+/**
+ * Office size tier, G56 ข้อ 20 (พ.3), by operating area (พื้นที่ประกอบการ, ข้อ 4), zoning.md §3c:
+ *   area ≤ 5,000: allowed on any road (the plan is a negative list);
+ *   5,000 < area ≤ 10,000: ROW ≥ 16 m or within 500 m of a platform;
+ *   area > 10,000: ROW ≥ 30 m or within 500 m of a platform.
+ * maxOperatingAreaM2 is the largest operating area this site may have (Infinity = no city-plan cap).
+ */
+export function officeTier(
+  operatingAreaM2: number, rowM: number, stationDistanceM: number | null,
+): { allowed: boolean; maxOperatingAreaM2: number } {
+  const nearStation = stationDistanceM !== null && stationDistanceM <= STATION_RADIUS_M;
+  const maxOperatingAreaM2 = nearStation || rowM >= 30 ? Infinity : rowM >= 16 ? 10_000 : 5_000;
+  return { allowed: operatingAreaM2 <= maxOperatingAreaM2, maxOperatingAreaM2 };
+}
+
+/**
+ * Does this zone's clause carry the size × road/station tier that `condoTier` / `officeTier` encode?
+ *   "modelled": the tier applies and is encoded (condo: 2556 พ.2 ข้อ 19(9) and พ.3 ข้อ 20(9); office: 2556 พ.3 ข้อ 20);
+ *   "none": the zone clause has no such restriction, so the city plan sets no size cap (condo: 2556 ย.8–ย.10,
+ *           พ.4, พ.5, zoning.md §3b);
+ *   "unknown": the zone has a different clause that is not encoded, or the plan's text was not verified (draft).
+ */
+export type TierStatus = "modelled" | "none" | "unknown";
+
+const CONDO_TIER: Record<Plan, { modelled: string[]; none: string[] }> = {
+  "2556": { modelled: ["พ.2", "พ.3"], none: ["ย.8", "ย.9", "ย.10", "พ.4", "พ.5"] },
+  draft: { modelled: [], none: [] },
+};
+const OFFICE_TIER: Record<Plan, { modelled: string[]; none: string[] }> = {
+  "2556": { modelled: ["พ.3"], none: [] },
+  draft: { modelled: [], none: [] },
+};
+
+function tierStatus(t: Record<Plan, { modelled: string[]; none: string[] }>, plan: Plan, zoneCode: string): TierStatus {
+  const row = Object.hasOwn(t, plan) ? t[plan] : undefined;
+  const z = zoneCategory(zoneCode);
+  if (row?.modelled.includes(z)) return "modelled";
+  if (row?.none.includes(z)) return "none";
+  return "unknown";
+}
+
+export const condoTierStatus = (plan: Plan, zoneCode: string): TierStatus => tierStatus(CONDO_TIER, plan, zoneCode);
+export const officeTierStatus = (plan: Plan, zoneCode: string): TierStatus => tierStatus(OFFICE_TIER, plan, zoneCode);
 
 function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);

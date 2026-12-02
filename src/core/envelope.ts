@@ -5,9 +5,11 @@
 
 import { plotArea } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
-import { condoTier, HIGH_RISE_M, highRiseGate, roadSetbackM, sideSetbackM } from "./rules";
+import {
+  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+} from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
-import { zoneCategory, zoneRules } from "./zones";
+import { zoneRules } from "./zones";
 
 /** Floors whose slice is at most this are dropped (CONTRACT: "slice area > 0.5 m²"). */
 const MIN_FLOOR_M2 = 0.5;
@@ -17,14 +19,6 @@ const MAX_LEVELS = 400;
 const BELOW_EXTRA_LARGE_M2 = 9_999;
 /** MR33 ข้อ 2: the gate's right-of-way tier changes at 30,000 m². */
 const GATE_TIER_M2 = 30_000;
-
-/**
- * Zones whose G56 clause carries the condo size × road/station tier that `condoTier` encodes
- * (ข้อ 19(9) พ.2, ข้อ 20(9) พ.3; zoning.md §3b). ย.8–ย.10, พ.4 and พ.5 have no condo clause. Other zones
- * have different condo clauses that `condoTier` does not encode, and the draft plan's condo rules were not
- * verified, so neither is capped here.
- */
-const CONDO_TIER_ZONES: Record<string, ReadonlySet<string>> = { "2556": new Set(["พ.2", "พ.3"]), draft: new Set() };
 
 const area = (m: MultiRing) => m.reduce((s, r) => s + plotArea(r), 0);
 const segLen = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -86,13 +80,16 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
 export function computeEnvelope(ctx: SiteContext): Envelope {
   const rules = zoneRules(ctx.plan, ctx.zoneCode);
   if (!rules) return emptyEnvelope(["zone"]);
+  // Bad inputs give an empty envelope with binding ["input"], never a throw: the UI must not crash (A01 review note 4).
   const plot: Ring = ctx.plot;
-  const n = plot.length;
-  if (n < 3) return emptyEnvelope([]);
-  if (!Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) {
-    throw new Error(`computeEnvelope: roadEdge ${ctx.roadEdge} is not an edge index of a ${n}-vertex plot`);
+  if (!Array.isArray(plot) || plot.length < 3 || !plot.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))) {
+    return emptyEnvelope(["input"]);
   }
+  const n = plot.length;
+  if (!Number.isInteger(ctx.roadEdge) || ctx.roadEdge < 0 || ctx.roadEdge >= n) return emptyEnvelope(["input"]);
+  if (!Number.isFinite(ctx.roadRowM) || ctx.roadRowM < 0) return emptyEnvelope(["input"]);
   const f2f = ctx.floorToFloorM ?? (ctx.type === "office" ? 3.6 : 3.0);
+  if (!Number.isFinite(f2f) || f2f <= 0) return emptyEnvelope(["input"]);
   const W = Math.max(0, ctx.roadRowM);
   const plotM2 = plotArea(plot);
   const frontageM = segLen(plot[ctx.roadEdge], plot[(ctx.roadEdge + 1) % n]);
@@ -161,14 +158,23 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
 
   // Allowed GFA: the smallest of the limits; every limit equal to that minimum is reported as binding.
   const limits: { id: string; value: number }[] = [{ id: "far", value: farCap }];
-  if (ctx.type === "condo" && CONDO_TIER_ZONES[ctx.plan]?.has(zoneCategory(ctx.zoneCode))) {
+  // Size tiers only where the zone clause has them and they are encoded (rules.ts condoTierStatus / officeTierStatus).
+  if (ctx.type === "condo" && condoTierStatus(ctx.plan, ctx.zoneCode) === "modelled") {
     limits.push({ id: "condo-tier", value: condoTier(0, W, ctx.stationDistanceM).maxGfaM2 });
+  }
+  // G56 ข้อ 20 office tier is by operating area; GFA is used as a conservative stand-in (operating area ≤ GFA).
+  if (ctx.type === "office" && officeTierStatus(ctx.plan, ctx.zoneCode) === "modelled") {
+    limits.push({ id: "office-tier", value: officeTier(0, W, ctx.stationDistanceM).maxOperatingAreaM2 });
   }
   if (isHigh) {
     limits.push({ id: "far", value: 10 * plotM2 }); // MR33 ข้อ 5: FAR ≤ 10 for high-rise / extra-large
     limits.push({ id: "highrise-gate", value: gateCapM2 });
   } else {
-    limits.push({ id: "highrise-gate", value: BELOW_EXTRA_LARGE_M2 }); // not extra-large without the gate
+    // A mid/low envelope must stay below 10,000 m²: an extra-large building falls under MR33 too.
+    // If the gate failed, that is the gate's doing (`highrise-gate`). If the gate passed but the 6 m all-round
+    // high-rise footprint was empty (the fallback to a lower class), the cap is kept, because ≥ 10,000 m² would need
+    // that 6 m setback (MR33 ข้อ 4); it is labelled `highrise-setback` (A01 review note 2).
+    limits.push({ id: highAllowed ? "highrise-setback" : "highrise-gate", value: BELOW_EXTRA_LARGE_M2 });
   }
   const geomId = planeCut ? "height-plane" : chosen.sideId;
   limits.push({ id: geomId, value: geomGfaM2 });

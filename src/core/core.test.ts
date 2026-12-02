@@ -27,21 +27,6 @@ test("distanceToNearestM: plot inside a platform and a point on the plot edge ar
   expect(c.distanceToNearestM([[0, 0], [10, 0], [10, 10], [0, 10]], [[[10, 5]]])).toBe(0);
 });
 
-// The name is kept verbatim because the merge ratchet (harness/checks/req_coverage.mjs) keys tests by name and
-// counts a removed test as a regression. Since A01 the envelope half is real; the design half (rules list,
-// generator on a buildable plot, checks) stays a stub until A02, which should replace this test.
-test("envelope and design entry points are stubs until T02/T03", () => {
-  const sq: c.Ring = [[0, 0], [40, 0], [40, 40], [0, 40]];
-  const site: c.SiteContext = {
-    plot: sq, roadEdge: 0, roadRowM: 12, zoneCode: "พ.3-33", plan: "2556", type: "condo", stationDistanceM: 200,
-  };
-  const env = c.computeEnvelope(site);
-  expect(env.floors.length).toBeGreaterThan(0);
-  expect(() => c.applicableRules(site)).toThrow("not implemented (A02)");
-  expect(() => c.generateDesigns(site, env)).toThrow("not implemented (A02)");
-  expect(() => c.checkDesign(site, {} as c.Design)).toThrow("not implemented (A02)");
-});
-
 test("zoneRules: built-in object property names are not zones", () => {
   expect(c.zoneRules("2556", "constructor")).toBeNull();
   expect(c.zoneRules("2556", "__proto__")).toBeNull();
@@ -143,3 +128,101 @@ test("envelope: 120 random star-shaped plots never throw and respect the height 
     if (env.floors.length === 0) expect(env.binding.length).toBeGreaterThan(0);
   }
 }, 30_000);
+
+// --- A02: rules list, design generator and checks. ---
+
+const RECT: c.Ring = [[0, 0], [40, 0], [40, 60], [0, 60]];
+const STAR12: c.Ring = Array.from({ length: 12 }, (_, i) => {
+  const t = (2 * Math.PI * i) / 12, r = i % 2 ? 32 : 40;
+  return [r * Math.cos(t), r * Math.sin(t)] as [number, number];
+});
+
+test("designs: generateDesigns + checkDesign p95 over 30 runs on a 12-vertex plot", () => {
+  const k = ctx({ plot: STAR12, roadRowM: 16 });
+  const env = c.computeEnvelope(k);
+  const run = () => c.generateDesigns(k, env).map((d) => c.checkDesign(k, d));
+  const first = run(); // warm up
+  expect(first.length).toBeGreaterThanOrEqual(2);
+  const ms: number[] = [];
+  for (let i = 0; i < 30; i++) {
+    const t0 = performance.now();
+    run();
+    ms.push(performance.now() - t0);
+  }
+  ms.sort((a, b) => a - b);
+  const p95 = ms[Math.ceil(0.95 * ms.length) - 1];
+  console.info(`generateDesigns + checkDesign p95 = ${p95.toFixed(1)} ms, median ${ms[15].toFixed(1)}, max ${ms[29].toFixed(1)} (12 vertices, ${env.floors.length} envelope floors)`);
+  expect(p95).toBeLessThan(100);
+});
+
+test("designs: an office on the 40 × 60 plot with an 8 m road passes every check except the EIA flag", () => {
+  const k = ctx({ plot: RECT, roadRowM: 8, type: "office", floorToFloorM: undefined });
+  const ds = c.generateDesigns(k, c.computeEnvelope(k));
+  expect(ds.length).toBeGreaterThanOrEqual(2);
+  for (const d of ds) {
+    expect(d.units).toBe(0);
+    const cs = c.checkDesign(k, d);
+    expect(cs.find((x) => x.id === "office-tier")).toBeDefined();
+    expect(cs.find((x) => x.id === "condo-tier")).toBeUndefined();
+    for (const x of cs) if (x.id !== "eia") expect(x.pass, `${d.id} ${x.id}`).toBe(true);
+  }
+});
+
+test("envelope: NaN road width or an out-of-range road edge gives an empty envelope, not a throw", () => {
+  for (const o of [{ roadRowM: NaN }, { roadEdge: 99 }, { roadRowM: -1 }, { roadEdge: 1.5 }]) {
+    const k = ctx({ plot: RECT, ...o });
+    let env: c.Envelope | undefined;
+    expect(() => { env = c.computeEnvelope(k); }).not.toThrow();
+    expect(env).toMatchObject({ floors: [], maxGfaM2: 0, binding: ["input"] });
+    expect(c.generateDesigns(k, env!)).toEqual([]);
+    expect(c.applicableRules(k).length === 0 || o.roadEdge !== undefined).toBe(true);
+  }
+});
+
+test("rules: an unknown zone gives no rules, no checks and no designs", () => {
+  const k = ctx({ plot: RECT, zoneCode: "constructor" });
+  expect(c.applicableRules(k)).toEqual([]);
+  expect(c.generateDesigns(k, c.computeEnvelope(k))).toEqual([]);
+});
+
+test("designs: a 14 m wide plot's 2 m sliver envelope gives no design (plates under 3 m thick are rejected)", () => {
+  const k = ctx({ plot: [[0, 0], [14, 0], [14, 60], [0, 60]], roadRowM: 30 });
+  const env = c.computeEnvelope(k);
+  expect(env.floors.length).toBeGreaterThan(0);
+  expect(c.generateDesigns(k, env)).toEqual([]);
+});
+
+test("designs: invalid yield assumptions fall back to the defaults instead of throwing in the generator", () => {
+  const k = ctx({ plot: RECT, roadRowM: 16, assumptions: { efficiency: 2, avgUnitM2: 0 } });
+  const ds = c.generateDesigns(k, c.computeEnvelope(k));
+  expect(ds.length).toBeGreaterThanOrEqual(2);
+  for (const d of ds) expect(d.units).toBe(c.designYield(d.gfa, c.DEFAULT_ASSUMPTIONS).units);
+});
+
+test("checks: parking follows BKK ข้อ 84: 1 per 120 m² for a large building, 1 per unit only for units ≥ 60 m²", () => {
+  expect(c.parkingRequired("condo", 13_440, 30, 100, 35)).toBe(112);
+  expect(c.parkingRequired("condo", 13_440, 30, 150, 70)).toBe(150);
+  expect(c.parkingRequired("condo", 1_500, 9, 40, 35)).toBe(0); // not large, small units
+  expect(c.parkingRequired("office", 6_048, 10.8, 0, 35)).toBe(101);
+});
+
+test("designs: a size-tier cap smaller than one plate still gives two designs that fit (condo and office tiers)", () => {
+  const sq = (w: number, h: number): c.Ring => [[0, 0], [w, 0], [w, h], [0, h]];
+  const cases: [c.Ring, c.BuildingType, string][] = [
+    [sq(150, 150), "condo", "condo-tier"], [sq(100, 80), "condo", "condo-tier"], [sq(150, 150), "office", "office-tier"],
+  ];
+  for (const [plot, type, tierId] of cases) {
+    const k = ctx({ plot, type, roadRowM: 12, stationDistanceM: 2000, floorToFloorM: undefined });
+    const env = c.computeEnvelope(k);
+    expect(env.binding).toContain(tierId);
+    expect(env.maxGfaM2).toBe(5000);
+    const ds = c.generateDesigns(k, env);
+    expect(ds.length, `${type} ${plot[2]}`).toBeGreaterThanOrEqual(2);
+    expect(new Set(ds.map((d) => d.id)).size).toBe(ds.length);
+    for (const d of ds) {
+      expect(d.gfa).toBeLessThanOrEqual(env.maxGfaM2);
+      expect(d.gfa).toBeGreaterThan(0.4 * env.maxGfaM2); // the cap is used, not a token sliver
+      for (const x of c.checkDesign(k, d)) if (x.id !== "eia") expect(x.pass, `${type} ${d.id} ${x.id}`).toBe(true);
+    }
+  }
+});
