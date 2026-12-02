@@ -21,14 +21,9 @@ export class PlotDrawer {
     private onChange: (ring: LngLatRing, phase: ChangePhase) => void,
     private onModeChange: (drawing: boolean) => void,
   ) {
-    map.addSource("plot", { type: "geojson", data: empty() });
-    map.addSource("plot-vertices", { type: "geojson", data: empty() });
-    map.addLayer({ id: "plot-fill", type: "fill", source: "plot", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ACCENT, "fill-opacity": 0.18 } });
-    map.addLayer({ id: "plot-line", type: "line", source: "plot", paint: { "line-color": ACCENT, "line-width": 2.5 } });
-    map.addLayer({
-      id: "plot-vertex", type: "circle", source: "plot-vertices",
-      paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ACCENT, "circle-stroke-width": 2.5 },
-    });
+    this.ensureLayers();
+    // A style swap (e.g. the basemap fallback) drops every source and layer; put the plot back on top of it.
+    map.on("style.load", () => { this.ensureLayers(); this.render(); });
 
     map.on("click", (e) => this.onClick(e));
     map.on("mousedown", "plot-vertex", (e) => this.onVertexDown(e));
@@ -38,6 +33,24 @@ export class PlotDrawer {
     map.on("mouseenter", "plot-vertex", () => { if (!this.drawing) map.getCanvas().style.cursor = "move"; });
     map.on("mouseleave", "plot-vertex", () => { if (!this.drawing && !this.drag) map.getCanvas().style.cursor = ""; });
     window.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.drawing) this.cancel(); });
+  }
+
+  /** Adds the plot sources and layers if the current style does not have them. Never throws. */
+  private ensureLayers(): boolean {
+    const map = this.map;
+    try {
+      if (!map.getSource("plot")) map.addSource("plot", { type: "geojson", data: empty() });
+      if (!map.getSource("plot-vertices")) map.addSource("plot-vertices", { type: "geojson", data: empty() });
+      if (!map.getLayer("plot-fill")) map.addLayer({ id: "plot-fill", type: "fill", source: "plot", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ACCENT, "fill-opacity": 0.18 } });
+      if (!map.getLayer("plot-line")) map.addLayer({ id: "plot-line", type: "line", source: "plot", paint: { "line-color": ACCENT, "line-width": 2.5 } });
+      if (!map.getLayer("plot-vertex")) map.addLayer({
+        id: "plot-vertex", type: "circle", source: "plot-vertices",
+        paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ACCENT, "circle-stroke-width": 2.5 },
+      });
+      return true;
+    } catch {
+      return false; // style mid-swap; the "style.load" handler adds them once it lands
+    }
   }
 
   get isDrawing() { return this.drawing; }
@@ -125,8 +138,15 @@ export class PlotDrawer {
     } else if (pts.length >= 3) {
       shape.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...pts, pts[0]]] } });
     }
-    (this.map.getSource("plot") as GeoJSONSource).setData({ type: "FeatureCollection", features: shape });
-    (this.map.getSource("plot-vertices") as GeoJSONSource).setData({
+    const plot = this.map.getSource("plot") as GeoJSONSource | undefined;
+    const verts = this.map.getSource("plot-vertices") as GeoJSONSource | undefined;
+    if (!plot || !verts) {
+      // Sources gone (style replaced): re-add them; if the style is not ready yet, "style.load" re-renders.
+      if (this.ensureLayers()) this.render();
+      return;
+    }
+    plot.setData({ type: "FeatureCollection", features: shape });
+    verts.setData({
       type: "FeatureCollection",
       features: pts.map((p, i) => ({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: p } })),
     });

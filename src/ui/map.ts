@@ -29,12 +29,15 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-left");
   map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
   // A listener here replaces MapLibre's default console logging; tile errors are shown in the panel instead.
-  // If the basemap style itself cannot be fetched, fall back to a plain background so drawing still works.
-  let reported = false, fellBack = false;
-  map.on("error", () => {
-    if (!map.isStyleLoaded() && !fellBack) {
+  // Only a failure of the style document itself (an error before the first "style.load" that is not about a
+  // source or tile) swaps in a plain background, so drawing still works. Tile errors never replace the style.
+  let styleReady = false, reported = false, fellBack = false;
+  map.on("style.load", () => { styleReady = true; });
+  map.on("error", (ev) => {
+    const e = ev as unknown as { sourceId?: string; tile?: unknown };
+    if (!styleReady && !fellBack && e.sourceId === undefined && e.tile === undefined) {
       fellBack = true;
-      map.setStyle({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#f2f2f0" } }] });
+      map.setStyle({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#f2f2f0" } }] }, { diff: false });
       onError("The basemap could not be loaded. The plot tools still work.");
       return;
     }
