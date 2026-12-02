@@ -51,7 +51,7 @@ interface State {
   roadNote: string | null;
   station: { name: string; distanceM: number } | null;
   rules: Rule[];
-  effectsPending: boolean; // per-rule off-effects are computed after the update (D-25)
+  effectsPending: boolean; // per-rule off-effects are computed after the update (D-26)
   rulesNote: string | null;
   disabledRules: string[];
   highlightRule: string | null;
@@ -261,7 +261,7 @@ export function boot() {
       s.rowSource = rowSourceText(match.road);
     } else {
       // No road along this edge: nothing is carried over from another edge (AUDIT-4 critical 4, D-13 as amended by
-      // D-24). The user types this edge's right-of-way; until then nothing is computed.
+      // D-25). The user types this edge's right-of-way; until then nothing is computed.
       s.rowSource = null;
       if (s.rowOverrideM == null || edge == null) s.roadNote = s.edgeUserPicked && edge != null ? NO_EDGE_ROAD_MSG : NO_ROAD_MSG;
     }
@@ -374,7 +374,7 @@ export function boot() {
               ? "Allowed envelope: not available yet (core pending)"
               : `Allowed envelope could not be computed: ${msg}`;
           }
-          // Off-effects of the switchable rules run after this update (D-25): memo hit → now, else deferred.
+          // Off-effects of the switchable rules run after this update (D-26): memo hit → now, else deferred.
           if (s.rules.some((r) => TOGGLEABLE_RULES.includes(r.id as never))) {
             const c = ctx as SiteContext;
             const hit = effects.request(c, s.envelope ?? undefined, (fx) => {
@@ -440,7 +440,7 @@ export function boot() {
   }
 
   const panel = new Panel(panelEl, {
-    onDraw: () => drawer?.start(),
+    onDraw: () => { if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
@@ -466,6 +466,7 @@ export function boot() {
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
   let drawer: PlotDrawer | null = null;
+  let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
   const roadsReady = loadRoads().then(
@@ -491,6 +492,7 @@ export function boot() {
       (drawing) => { s.drawing = drawing; render(); },
     );
     if (s.plot) drawer.setRing(s.plot);
+    if (drawPending) { drawPending = false; drawer.start(); }
     layers.placeMassing(); // the plot layers now exist: put the 3D massing under the vertices, above the outline
     map.on("style.load", () => layers?.placeMassing());
     recompute();

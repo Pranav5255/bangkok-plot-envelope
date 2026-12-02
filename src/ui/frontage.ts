@@ -96,7 +96,7 @@ export function findFrontage(plot: Ring, roads: Road[], origin: LngLat): Frontag
 /**
  * The road for an edge the user picked: the nearest roughly parallel public road along THAT edge, with the same
  * tolerances as the automatic pick (≤ 25°, gap ≤ 30 m), else null. Never a road found for another edge, and never
- * a road at any angle: a back edge or an inner notch edge does not face the road that runs past the front (D-24).
+ * a road at any angle: a back edge or an inner notch edge does not face the road that runs past the front (D-25).
  */
 export function roadForEdge(edge: number, plot: Ring, roads: Road[], origin: LngLat): FrontageMatch | null {
   if (!Number.isInteger(edge) || edge < 0 || edge >= plot.length) return null;

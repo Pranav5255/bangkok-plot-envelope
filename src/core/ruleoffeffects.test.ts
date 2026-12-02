@@ -1,4 +1,4 @@
-// listRules / ruleOffEffects (D-25): the cheap rule list and the per-rule off-effects are separate, so the UI can run
+// listRules / ruleOffEffects (D-26): the cheap rule list and the per-rule off-effects are separate, so the UI can run
 // the costly part after its main update. Together they must equal applicableRules.
 import { expect, test } from "vitest";
 import * as c from "./index";

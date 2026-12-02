@@ -21,7 +21,7 @@ function withRule(ctx: SiteContext, id: string, on: boolean): SiteContext {
 }
 
 /**
- * Rule.gfaEffectM2 (kept for CONTRACT compatibility; the UI reads offEffect, D-24): allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
+ * Rule.gfaEffectM2 (kept for CONTRACT compatibility; the UI reads offEffect, D-25): allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
  * ≥ 0. When the allowed GFA does not move (another cap, usually FAR, binds both ways), it is the envelope floor area
  * the rule takes away instead. For `height-plane` that is counted only up to the plane-on envelope's top level,
  * because with the plane off the column's height is a drawing cut, not a rule (envelope.ts PlaneOff).
@@ -36,7 +36,7 @@ function gfaEffect(id: string, on: Envelope, off: Envelope): number {
 }
 
 /**
- * Rule.offEffect (D-24): what switching rule `id` off does, from the rule-on envelope `on` to the rule-off `off`.
+ * Rule.offEffect (D-25): what switching rule `id` off does, from the rule-on envelope `on` to the rule-off `off`.
  * Both numbers are signed (off − on). The envelope number for `height-plane` counts the plane-off floors only up to
  * the plane-on top level, because above it the plane-off column is a drawing cut, not a rule (envelope.ts PlaneOff).
  * When the allowed GFA does not move, limitedBy names the limit that binds instead (from the rule-on envelope).
@@ -67,7 +67,7 @@ export function applicableRules(ctx: SiteContext): Rule[] {
 export type RuleOffEffects = Record<string, { gfaEffectM2: number; offEffect: NonNullable<Rule["offEffect"]> }>;
 
 /**
- * Per switchable envelope rule (TOGGLEABLE_RULES that apply to this plot): gfaEffectM2 and offEffect (D-24, D-25).
+ * Per switchable envelope rule (TOGGLEABLE_RULES that apply to this plot): gfaEffectM2 and offEffect (D-25, D-26).
  * Costs one extra full envelope per such rule, so the UI runs it after the main update, not inside it.
  * `base`, when given, must be computeEnvelope(ctx) for this same ctx; it saves one envelope.
  * Unknown zone or unusable inputs → {} (never throws).

@@ -1,4 +1,4 @@
-// Per-rule off-effects (D-25): one extra full envelope per switchable rule, so they never run inside the main update
+// Per-rule off-effects (D-26): one extra full envelope per switchable rule, so they never run inside the main update
 // (rules, envelope, designs, checks, 3D; R32 lastUpdateMs). The UI schedules them after it, memoised by the inputs
 // that matter, and a newer update cancels a pending stale run.
 import type { Envelope, Rule, RuleOffEffects, SiteContext } from "../core";
