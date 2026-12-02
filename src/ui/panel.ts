@@ -105,6 +105,7 @@ export function areaText(m2: number): string {
 const fmtPct = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export class Panel {
+  private printBtn: HTMLButtonElement;
   private legendShare: HTMLElement;
   private legendDate: HTMLElement;
   private legendHidden: HTMLElement;
@@ -161,6 +162,8 @@ export class Panel {
       h("span", { class: "cite" }, " Source: BMA Plan4Bangkok, ",
         h("a", { href: "https://plan4bangkok.com/process/", target: "_blank", rel: "noopener" }, "plan4bangkok.com/process"), "."));
 
+    this.printBtn = h("button", { type: "button", class: "btn print-btn", "data-testid": "report-print" }, "Print report") as HTMLButtonElement;
+    this.printBtn.addEventListener("click", () => window.print());
     this.area = h("p", { class: "value", "data-testid": "plot-area" }, "No plot yet");
     this.error = h("p", { class: "alert", role: "alert", "data-testid": "plot-error", hidden: "" });
     this.zone = h("div", { class: "zone", "data-testid": "zone-code" });
@@ -246,6 +249,7 @@ export class Panel {
     root.append(
       h("header", { class: "head" },
         h("h1", {}, "What can I build here?"),
+        this.printBtn,
         h("p", { class: "muted" }, "Draw a plot in On Nut or Phrom Phong, Bangkok, to see its zone and the rules that apply.")),
       h("section", { class: "card" }, this.drawBtn,
         h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
@@ -271,6 +275,7 @@ export class Panel {
   }
 
   render(v: PanelView) {
+    this.printBtn.disabled = !(v.hasPlot && !v.invalidReason && v.site?.kind === "one");
     this.drawBtn.textContent = v.drawing ? "Drawing… (Esc to cancel)" : v.hasPlot ? "Redraw plot" : "Draw plot";
     this.drawBtn.disabled = v.drawing;
     this.shareBtn.disabled = !v.hasPlot;

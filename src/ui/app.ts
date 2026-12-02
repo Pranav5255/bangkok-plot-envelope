@@ -14,6 +14,7 @@ import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
 import { BINDING, Panel, roadLabel, type BuildingsView, type RoadView } from "./panel";
 import { PRESETS } from "./presets";
+import { Report, type ReportView } from "./report";
 import { centroid, lookupSite, type SiteResult } from "./site";
 import { decode, encode } from "./urlstate";
 
@@ -136,6 +137,16 @@ export function boot() {
     };
   }
 
+  const report = new Report();
+  const reportView = (): ReportView => {
+    const rv = roadView();
+    return {
+      plot: s.ctx?.plot ?? null, invalidReason: s.invalidReason, plan: s.plan,
+      zoneCode: s.site?.kind === "one" ? s.site.code : null,
+      roadName: rv?.name ?? null, roadRowM: rv?.rowM ?? null, roadSource: rv?.source ?? null,
+      type: s.type, rules: s.rules, disabledRules: s.disabledRules, envelope: s.envelope, designs: s.designs, checks: s.checks,
+    };
+  };
   const designsPanel = new DesignsPanel((d) => drawDesign(d));
   const designsView = () => {
     let emptyReason: string | null = null;
@@ -167,7 +178,7 @@ export function boot() {
     gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
     buildings: buildingsView(),
-  }); designsPanel.render(designsView()); };
+  }); designsPanel.render(designsView()); report.update(reportView()); };
 
   /** Draws the selected design (solid) beside the translucent envelope; null clears it. */
   function drawDesign(d: Design | null) {
