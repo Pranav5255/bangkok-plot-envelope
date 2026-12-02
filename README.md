@@ -60,6 +60,10 @@ Not modelled:
 
 See DECISIONS.md.
 
+## Share links
+
+"Copy share link" gives a `#s=` link that reopens the same plot, road edge, width, type and plan; the address bar itself never shows coordinates, and the token hides the plot but does not encrypt it.
+
 ## Limits
 
 To be written.
