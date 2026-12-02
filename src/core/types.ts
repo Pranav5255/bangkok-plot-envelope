@@ -15,6 +15,9 @@ export interface SiteContext {
   stationDistanceM: number | null; // to the nearest platform edge; null = no platform in data
   floorToFloorM?: number; // default: 3.0 condo/lowrise, 3.6 office
   assumptions?: { efficiency: number; avgUnitM2: number }; // R49 yield inputs; default DEFAULT_ASSUMPTIONS (yield.ts)
+  // Rule ids the user switched off. Only ids in TOGGLEABLE_RULES (envelope.ts) have an effect; any other id,
+  // including the mandatory zone limits "far" and "osr", is ignored.
+  disabledRules?: string[];
 }
 
 export interface ZoneRules {
@@ -40,6 +43,11 @@ export interface Rule {
   unit: string;
   source: RuleSource;
   affects: "envelope" | "check";
+  // Envelope rules only: allowed GFA with the rule off minus allowed GFA with it on, m² (≥ 0; the floor area the
+  // rule takes away). Falls back to envelope floor area when the allowed GFA does not move (DECISIONS D-16).
+  gfaEffectM2?: number;
+  // false only for a toggleable rule whose id is in ctx.disabledRules; the rule is still listed so it can be turned back on.
+  enabled?: boolean;
 }
 
 export interface EnvelopeFloor { level: number; z: number; polygon: MultiRing; area: number }

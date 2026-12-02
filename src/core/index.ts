@@ -17,7 +17,8 @@ export {
 } from "./rules";
 export type { BuildingSize, TierStatus } from "./rules";
 export { setbackFootprint } from "./offset";
-export { computeEnvelope } from "./envelope";
+export { computeEnvelope, TOGGLEABLE_RULES } from "./envelope";
+export type { ToggleableRule } from "./envelope";
 
 export { applicableRules } from "./rulelist";
 export { generateDesigns, MIN_PLATE_THICKNESS_M } from "./designs";

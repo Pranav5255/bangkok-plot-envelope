@@ -2,15 +2,38 @@
 // affects: "envelope" = the rule shapes the 3D envelope or its allowed GFA; "check" = it is checked per design.
 
 import { minFloorHeightM } from "./checks";
+import { computeEnvelope, switchedOff, TOGGLEABLE_RULES } from "./envelope";
 import { plotArea } from "./geometry";
 import {
   condoTier, condoTierStatus, HIGH_RISE_M, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
-import { SRC, zoneSource } from "./sources";
-import type { Rule, SiteContext } from "./types";
+import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
+import type { Envelope, Rule, SiteContext } from "./types";
 import { zoneRules } from "./zones";
 
 const fmt = (x: number) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : "no limit");
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** `ctx` with only rule `id` switched on or off; every other entry of disabledRules is kept as it was. */
+function withRule(ctx: SiteContext, id: string, on: boolean): SiteContext {
+  const rest = (Array.isArray(ctx.disabledRules) ? ctx.disabledRules : []).filter((x) => x !== id);
+  return { ...ctx, disabledRules: on ? rest : [...rest, id] };
+}
+
+/**
+ * Rule.gfaEffectM2: allowed GFA with the rule off minus allowed GFA with it on (the floor area the rule takes away),
+ * ≥ 0. When the allowed GFA does not move (another cap, usually FAR, binds both ways), it is the envelope floor area
+ * the rule takes away instead. For `height-plane` that is counted only up to the plane-on envelope's top level,
+ * because with the plane off the column's height is a drawing cut, not a rule (envelope.ts PlaneOff).
+ */
+function gfaEffect(id: string, on: Envelope, off: Envelope): number {
+  const dAllowed = off.maxGfaM2 - on.maxGfaM2;
+  if (Math.abs(dAllowed) > 1e-6) return Math.max(0, r2(dAllowed));
+  const offGeom = id === "height-plane"
+    ? off.floors.slice(0, on.floors.length).reduce((s, f) => s + f.area, 0)
+    : off.geomGfaM2;
+  return Math.max(0, r2(offGeom - on.geomGfaM2));
+}
 
 /** CONTRACT applicableRules. Unknown zone or unusable inputs → [] (never throws). */
 export function applicableRules(ctx: SiteContext): Rule[] {
@@ -79,9 +102,23 @@ export function applicableRules(ctx: SiteContext): Rule[] {
           value: 60, unit: "m² per space", source: SRC.bkk("ข้อ 83(6), 84(6), 84(16)"), affects: "check" },
     residential
       ? { id: "eia", title: "EIA report needed from 80 units or 4,000 m² of usable area (flag, not a ban)",
-          value: 80, unit: "units", source: SRC.eia("ลำดับ 31"), affects: "check" }
+          value: 80, unit: "units", source: SRC.eia(EIA_ARTICLE.residential), affects: "check" }
       : { id: "eia", title: "EIA report needed for a private office that is high-rise (≥ 23 m) or extra-large (flag, not a ban)",
-          value: HIGH_RISE_M, unit: "m", source: SRC.eia("ลำดับ 27"), affects: "check" },
+          value: HIGH_RISE_M, unit: "m", source: SRC.eia(EIA_ARTICLE.office), affects: "check" },
   );
+  // Toggles (envelope.ts TOGGLEABLE_RULES): every rule stays in the list, a switched-off one with enabled: false, so
+  // the UI can turn it back on. Each toggleable rule reports its effect on GFA from two envelopes, rule on and off;
+  // one of the two is the envelope of `ctx` itself, so this costs one extra envelope per toggleable rule.
+  const off = switchedOff(ctx);
+  let base: Envelope | undefined;
+  const envOf = (c: SiteContext) => computeEnvelope(c);
+  for (const rule of rules) {
+    const toggleable = (TOGGLEABLE_RULES as readonly string[]).includes(rule.id);
+    rule.enabled = !(toggleable && off.has(rule.id as (typeof TOGGLEABLE_RULES)[number]));
+    if (!toggleable || rule.affects !== "envelope") continue;
+    base ??= envOf(ctx);
+    const other = envOf(withRule(ctx, rule.id, !rule.enabled));
+    rule.gfaEffectM2 = rule.enabled ? gfaEffect(rule.id, base, other) : gfaEffect(rule.id, other, base);
+  }
   return rules;
 }

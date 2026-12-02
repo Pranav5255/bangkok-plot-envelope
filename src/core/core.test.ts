@@ -226,3 +226,141 @@ test("designs: a size-tier cap smaller than one plate still gives two designs th
     }
   }
 });
+
+// ---- Rule toggles (SiteContext.disabledRules), Rule.gfaEffectM2 / enabled, citations (DECISIONS D-16) ----
+
+// tests/fixtures/plots.json sukhumvit_p331_rect (also the UI preset), 1,801 m², Sukhumvit ROW 30 m.
+const SUKHUMVIT: [number, number][] = [[100.6006386, 13.7067601], [100.6007979, 13.7064336], [100.6011734, 13.7066089], [100.6010141, 13.7069354]];
+const sukhumvit = (o: Partial<c.SiteContext> = {}) =>
+  ctx({ plot: SUKHUMVIT.map((p) => c.toLocal(SUKHUMVIT[0], p)), roadRowM: 30, zoneCode: "พ.3-31", ...o });
+const rect30: c.Ring = [[0, 0], [30, 0], [30, 50], [0, 50]];
+const fpArea = (e: c.Envelope) => multiArea(e.footprint);
+
+test("toggles: TOGGLEABLE_RULES ids are ids that applicableRules returns, all affecting the envelope", () => {
+  const rules = c.applicableRules(ctx({ plot: rect30, roadRowM: 20 }));
+  for (const id of c.TOGGLEABLE_RULES) expect(rules.find((r) => r.id === id)?.affects, id).toBe("envelope");
+  expect(c.TOGGLEABLE_RULES).not.toContain("far");
+  expect(c.TOGGLEABLE_RULES).not.toContain("osr");
+});
+
+test("toggles: highrise-setback off on a 30 m wide rectangle gives a larger footprint; back on is deep-equal", () => {
+  const base = ctx({ plot: rect30, roadRowM: 20 });
+  const e0 = c.computeEnvelope(base);
+  expect(e0.floors.length).toBeGreaterThan(8); // a high-rise: the 6 m strip applies
+  const off = c.computeEnvelope({ ...base, disabledRules: ["highrise-setback"] });
+  expect(fpArea(off)).toBeGreaterThanOrEqual(fpArea(e0) + 1);
+  // 3 m sides (MR55 ข้อ 50) and a 2 m road edge (ข้อ 41, W/10): 24 × 45 = 1,080 vs 18 × 38 = 684.
+  expect(fpArea(off)).toBeCloseTo(24 * 45, 3);
+  expect(fpArea(e0)).toBeCloseTo(18 * 38, 3);
+  expect(c.computeEnvelope({ ...base, disabledRules: [] })).toEqual(e0);
+  expect(JSON.stringify(c.computeEnvelope({ ...base, disabledRules: [] }))).toBe(JSON.stringify(e0));
+});
+
+test("toggles: height-plane off gives a taller and larger envelope on a narrow road", () => {
+  const base = ctx({ plot: rect30, roadRowM: 10 }); // narrowest road the high-rise gate accepts (MR33 ข้อ 2)
+  const e0 = c.computeEnvelope(base);
+  expect(e0.floors[e0.floors.length - 1].area).toBeLessThan(e0.floors[0].area); // the plane cuts the upper floors
+  const off = c.computeEnvelope({ ...base, disabledRules: ["height-plane"] });
+  expect(off.maxHeightM).toBeGreaterThan(e0.maxHeightM);
+  expect(off.geomGfaM2).toBeGreaterThan(e0.geomGfaM2 + 1);
+  expect(off.binding).not.toContain("height-plane");
+  // Every plane-on level is still there and at least as large.
+  e0.floors.forEach((f, i) => expect(off.floors[i].area).toBeGreaterThanOrEqual(f.area - 1e-6));
+  // The column still holds the allowed GFA in full plates.
+  expect(off.geomGfaM2).toBeGreaterThanOrEqual(off.maxGfaM2);
+});
+
+test("toggles: road-setback off puts the side setback on the road edge", () => {
+  // Mid-rise (the gate fails on a 4 m road): ข้อ 41 gives 6 − 4/2 = 4 m at the road; the side setback is 3 m.
+  const base = ctx({ plot: rect30, roadRowM: 4 });
+  const e0 = c.computeEnvelope(base);
+  const off = c.computeEnvelope({ ...base, disabledRules: ["road-setback"] });
+  expect(fpArea(e0)).toBeCloseTo(24 * 43, 3);
+  expect(fpArea(off)).toBeCloseTo(24 * 44, 3);
+});
+
+test("toggles: disabledRules ['far'] and unknown ids change nothing", () => {
+  for (const b of [ctx({}), sukhumvit(), ctx({ plot: rect30, roadRowM: 8, type: "office" })]) {
+    const e0 = c.computeEnvelope(b);
+    expect(c.computeEnvelope({ ...b, disabledRules: ["far"] })).toEqual(e0);
+    expect(c.computeEnvelope({ ...b, disabledRules: ["osr", "condo-tier", "highrise-gate"] })).toEqual(e0);
+    expect(c.computeEnvelope({ ...b, disabledRules: ["no-such-rule", "__proto__"] })).toEqual(e0);
+    const r0 = c.applicableRules(b);
+    expect(c.applicableRules({ ...b, disabledRules: ["far", "no-such-rule"] })).toEqual(r0);
+  }
+});
+
+test("toggles: each toggleable rule reports gfaEffectM2 ≥ 0; some is > 0 on the Sukhumvit rectangle", () => {
+  const rules = c.applicableRules(sukhumvit());
+  const tog = rules.filter((r) => (c.TOGGLEABLE_RULES as readonly string[]).includes(r.id));
+  expect(tog.map((r) => r.id).sort()).toEqual([...c.TOGGLEABLE_RULES].sort());
+  for (const r of tog) {
+    expect(r.gfaEffectM2, r.id).toBeGreaterThanOrEqual(0);
+    expect(r.enabled, r.id).toBe(true);
+  }
+  expect(tog.some((r) => (r.gfaEffectM2 ?? 0) > 0)).toBe(true);
+  expect(rules.find((r) => r.id === "highrise-setback")?.gfaEffectM2).toBeGreaterThan(0);
+  expect(rules.find((r) => r.id === "height-plane")?.gfaEffectM2).toBeGreaterThan(0);
+  // Not set on non-toggleable or check rules.
+  for (const r of rules.filter((r) => !tog.includes(r))) expect(r.gfaEffectM2, r.id).toBeUndefined();
+});
+
+test("toggles: a switched-off rule stays listed with enabled false and the same gfaEffectM2", () => {
+  const on = c.applicableRules(sukhumvit());
+  const off = c.applicableRules(sukhumvit({ disabledRules: ["highrise-setback"] }));
+  expect(off.map((r) => r.id)).toEqual(on.map((r) => r.id));
+  const hs = off.find((r) => r.id === "highrise-setback")!;
+  expect(hs.enabled).toBe(false);
+  expect(hs.gfaEffectM2).toBeCloseTo(on.find((r) => r.id === "highrise-setback")!.gfaEffectM2!, 6);
+  expect(off.filter((r) => r.id !== "highrise-setback").every((r) => r.enabled)).toBe(true);
+});
+
+test("toggles: applicableRules on the L-shape at 60+ floors takes under 150 ms (median of 5)", () => {
+  const big = ctx({ roadRowM: 60 });
+  expect(c.computeEnvelope(big).floors.length).toBeGreaterThanOrEqual(60);
+  const t: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    c.applicableRules(big);
+    t.push(performance.now() - t0);
+  }
+  t.sort((a, b) => a - b);
+  expect(t[2]).toBeLessThan(150);
+});
+
+test("citations: every rule for condo, office and low-rise names an instrument or article the [R21] pattern matches", () => {
+  const cite = /ข้อ|MR\s?\d|BKK|G56|กฎกระทรวง|ข้อบัญญัติ|Regulation|Ordinance|Act/;
+  for (const type of ["condo", "office", "lowrise"] as const) {
+    const rules = c.applicableRules(sukhumvit({ type }));
+    expect(rules.length).toBeGreaterThan(8);
+    for (const r of rules) {
+      expect(cite.test(r.source.instrument) || cite.test(r.source.article), `${type} ${r.id}`).toBe(true);
+      expect(r.source.url, `${type} ${r.id}`).toMatch(/^https?:\/\//);
+    }
+  }
+  const eia = c.applicableRules(sukhumvit()).find((r) => r.id === "eia")!;
+  expect(eia.source.article).toContain("ลำดับ 31");
+  expect(c.applicableRules(sukhumvit({ type: "office" })).find((r) => r.id === "eia")!.source.article).toContain("ลำดับ 27");
+});
+
+test("toggles: designs on a relaxed envelope flag the switched-off rule, never pass it silently", () => {
+  for (const id of c.TOGGLEABLE_RULES) {
+    const x = sukhumvit({ disabledRules: [id] });
+    const ds = c.generateDesigns(x, c.computeEnvelope(x));
+    expect(ds.length, id).toBeGreaterThanOrEqual(1);
+    for (const d of ds) {
+      const checks = c.checkDesign(x, d);
+      expect(checks.filter((k) => k.pass === false).map((k) => k.id), `${id} ${d.name}`).toEqual([]);
+      // Checked against the law alone, any breach shows up as a fail there.
+      const legal = c.checkDesign(sukhumvit(), d);
+      for (const k of checks.filter((k) => k.pass === "flag" && k.id !== "eia")) {
+        expect(legal.find((l) => l.id === k.id)?.pass, `${id} ${d.name} ${k.id}`).toBe(false);
+        expect(k.label).toMatch(/switched off/);
+      }
+    }
+  }
+  const x = sukhumvit({ disabledRules: ["highrise-setback"] });
+  const flagged = c.generateDesigns(x, c.computeEnvelope(x)).flatMap((d) => c.checkDesign(x, d))
+    .filter((k) => k.id === "side-setback" && k.pass === "flag");
+  expect(flagged.length).toBeGreaterThan(0);
+});

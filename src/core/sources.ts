@@ -21,6 +21,17 @@ export const SRC = {
   eia: (article: string): RuleSource => ({ instrument: "MNRE notification under the National Environmental Quality Act B.E. 2535: projects that need an EIA (B.E. 2566)", article, url: URL.eia }),
 };
 
+/**
+ * EIA items. The notification's annex table numbers its project types by "ลำดับ" (item), not "ข้อ" (clause), so the
+ * article says "annex item"; brief/research/building_control.md:334-340 gives ลำดับ 31 (condo: ≥ 80 units or
+ * ≥ 4,000 m²) and ลำดับ 27, sub-item 27.3 (a private office that is high-rise or extra-large). The instrument names the
+ * parent Act, which is what the [R21] citation pattern matches.
+ */
+export const EIA_ARTICLE = {
+  residential: "Annex item ลำดับ 31 (multi-family residential)",
+  office: "Annex item ลำดับ 27.3 (private office, high-rise or extra-large)",
+} as const;
+
 /** G56 zone clause numbers (zones.ts comments; brief/research/zoning.md §2). */
 const G56_CLAUSE: Record<string, number> = {
   "ย.1": 8, "ย.2": 9, "ย.3": 10, "ย.4": 11, "ย.5": 12, "ย.6": 13, "ย.7": 14, "ย.8": 15, "ย.9": 16, "ย.10": 17,
