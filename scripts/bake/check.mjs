@@ -2,6 +2,7 @@
 import { readFileSync, statSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { OUT_DIR, BOXES } from "./common.mjs";
+import { coverage, PASS_AREA_SHARE, BIG_M2 } from "./coverage.mjs";
 
 const load = (f) => JSON.parse(readFileSync(resolve(OUT_DIR, f), "utf8"));
 let ok = true;
@@ -58,4 +59,12 @@ for (const f of b.features) hs[f.properties.height_source] = (hs[f.properties.he
 const n = b.features.length;
 console.log(`     buildings: ${n}; ` + Object.entries(hs).map(([k, v]) => `${k} ${v} (${((100 * v) / n).toFixed(1)}%)`).join(", "));
 assert(n > 0, "buildings non-empty");
+const HS = new Set(["recorded", "levels", "gob25d", "estimate"]);
+assert(b.features.every((f) => HS.has(f.properties.height_source) && f.properties.height_m > 0), `every building has height_m > 0 and height_source in ${[...HS].join("|")}`);
+console.log(`     gob25d samples clipped at the 100 m model ceiling (gob_capped): ${b.features.filter((f) => f.properties.gob_capped).length}`);
+const cov = coverage(b);
+for (const box of BOXES) {
+  const o = cov[box.name];
+  assert(o.bigMeasuredAreaShare >= PASS_AREA_SHARE, `${box.name}: ${(100 * o.bigMeasuredAreaShare).toFixed(1)}% of footprint area of buildings > ${BIG_M2} m2 has a non-estimate height (bar ${100 * PASS_AREA_SHARE}%)`);
+}
 process.exit(ok ? 0 : 1);
