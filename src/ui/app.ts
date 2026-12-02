@@ -1,5 +1,5 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
-import { signedArea, toLocal, validatePlot, type BuildingType, type Plan, type Ring, type SiteContext } from "../core";
+import { cleanRing, segmentsIntersect, signedArea, toLocal, validatePlot, type BuildingType, type Plan, type Ring, type SiteContext } from "../core";
 import { loadZones, zonesLoaded, type LngLat, type LngLatRing } from "./data";
 import { PlotDrawer } from "./draw";
 import { createMap } from "./map";
@@ -33,6 +33,26 @@ function localCcw(ring: LngLatRing): Ring {
   return signedArea(r) < 0 ? r.reverse() : r;
 }
 
+/**
+ * Why a plot is rejected. The core checks "no area" before "crosses itself", so a symmetric bow-tie (net signed
+ * area 0) is reported as collinear. When the core rejects a plot whose outline does cross itself, say so instead.
+ * Uses the core's own segment test; it never accepts a plot the core rejects.
+ */
+function rejectReason(local: Ring): string | null {
+  const v = validatePlot(local);
+  if (v.ok) return null;
+  const r = cleanRing(local), n = r.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsIntersect(r[i], r[(i + 1) % n], r[j], r[(j + 1) % n])) {
+        return `The outline crosses itself (edge ${i + 1} meets edge ${j + 1}). Redraw it without crossing lines.`;
+      }
+    }
+  }
+  return v.reason;
+}
+
 export function boot() {
   const root = document.getElementById("app")!;
   const mapEl = root.querySelector<HTMLElement>("[data-testid=map]")!;
@@ -63,9 +83,8 @@ export function boot() {
     s.ctx = null;
     if (s.plot && s.plot.length > 0) {
       const local = s.plot.length >= 3 ? localCcw(s.plot) : s.plot.map((p) => toLocal(s.plot![0], p));
-      const v = validatePlot(local);
-      if (!v.ok) s.invalidReason = v.reason;
-      else s.site = lookupSite(s.plot, s.plan);
+      s.invalidReason = rejectReason(local);
+      if (!s.invalidReason) s.site = lookupSite(s.plot, s.plan);
       s.ctx = {
         plot: local,
         zoneCode: s.site?.kind === "one" ? s.site.code : null,
