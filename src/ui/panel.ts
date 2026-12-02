@@ -1,6 +1,8 @@
 // Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
 import { plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan } from "../core";
+import { BUILDINGS_CREDIT, ESTIMATED_COLOUR, MEASURED_COLOUR } from "./buildings3d";
 import type { RoadProps } from "./data";
+import type { Preset } from "./presets";
 import type { SiteResult } from "./site";
 
 export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
@@ -19,7 +21,17 @@ export interface PanelView {
   road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
   envelope: Envelope | null;
   envelopeNote: string | null;
+  buildings: BuildingsView;
 }
+
+/** The surrounding-buildings legend (D-7, D-8). Every number comes from the loaded file. */
+export type BuildingsView =
+  | { state: "loading" }
+  | { state: "error" }
+  | {
+    state: "ready"; total: number; estimated: number; sourceName: string | null; release: string | null;
+    fetched: string | null; gobYear: string | null; hidden: number;
+  };
 
 export interface RoadView {
   pending: boolean; // roads or platforms still loading
@@ -43,6 +55,7 @@ export interface PanelHandlers {
   onPlan: (p: Plan) => void;
   onEdge: (edge: number) => void;
   onWidth: (rowM: number | null) => void;
+  onPreset: (preset: Preset) => void;
 }
 
 /** "ถนนสุขุมวิท (Sukhumvit Road)"; falls back to the BMA name, then the OSM class. */
@@ -80,7 +93,12 @@ export function areaText(m2: number): string {
   return `${fmt1.format(m2)} m² · ${t.rai} ไร่ ${t.ngan} งาน ${wah} ตร.วา (${t.rai} rai ${t.ngan} ngan ${wah} sq wah)`;
 }
 
+const fmtPct = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 export class Panel {
+  private legendShare: HTMLElement;
+  private legendDate: HTMLElement;
+  private legendHidden: HTMLElement;
   private drawBtn: HTMLButtonElement;
   private status: HTMLElement;
   private area: HTMLElement;
@@ -105,7 +123,7 @@ export class Panel {
   private edgeKey = "";
   private shownOverride: number | null = null;
 
-  constructor(root: HTMLElement, handlers: PanelHandlers) {
+  constructor(root: HTMLElement, handlers: PanelHandlers, presets: Preset[]) {
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
     this.drawBtn.addEventListener("click", handlers.onDraw);
     this.status = h("p", { class: "status", role: "status", hidden: "" });
@@ -177,6 +195,23 @@ export class Panel {
       this.roadNote,
       this.station);
 
+    // Presets (R37): one click loads a real plot through the same path as __app.setPlot.
+    const presetList = h("div", { class: "presets" }, ...presets.map((p, i) => {
+      const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}` }, p.label) as HTMLButtonElement;
+      b.addEventListener("click", () => handlers.onPreset(p));
+      return b;
+    }));
+
+    // Surrounding buildings legend (D-7, D-8)
+    const swatch = (colour: string, label: string) => {
+      const sw = h("span", { class: "swatch", "aria-hidden": "true" });
+      sw.style.backgroundColor = colour;
+      return h("li", {}, sw, h("span", {}, label));
+    };
+    this.legendShare = h("p", { "data-testid": "legend-estimated-share" }, "Loading surrounding buildings…");
+    this.legendDate = h("p", { class: "hint", "data-testid": "data-date" });
+    this.legendHidden = h("p", { class: "hint", hidden: "" });
+
     root.append(
       h("header", { class: "head" },
         h("h1", {}, "What can I build here?"),
@@ -184,6 +219,7 @@ export class Panel {
       h("section", { class: "card" }, this.drawBtn,
         h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
         this.status),
+      h("section", { class: "card" }, h("h2", {}, "Example plots"), presetList),
       h("section", { class: "card" },
         h("div", { class: "field" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
         h("div", { class: "field" }, h("label", { for: "plan-select" }, "Town plan"), this.planSel),
@@ -192,6 +228,12 @@ export class Panel {
       h("section", { class: "card" }, h("h2", {}, "Zone"), this.zone, this.warning),
       h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
       h("section", { class: "card" }, h("h2", {}, "Allowed envelope"), this.envelope),
+      h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings (3D)"),
+        h("ul", { class: "swatches" },
+          swatch(MEASURED_COLOUR, "Measured height (OSM / Overture / Google Open Buildings 2.5D)"),
+          swatch(ESTIMATED_COLOUR, "Estimated height (class default)")),
+        this.legendShare, this.legendHidden, this.legendDate,
+        h("p", { class: "credit" }, BUILDINGS_CREDIT)),
     );
   }
 
@@ -240,6 +282,32 @@ export class Panel {
 
     this.renderRoad(v.road);
     this.renderEnvelope(v);
+    this.renderLegend(v.buildings);
+  }
+
+  private renderLegend(b: BuildingsView) {
+    this.legendHidden.hidden = true;
+    if (b.state === "loading") {
+      this.legendShare.textContent = "Loading surrounding buildings…";
+      this.legendDate.textContent = "";
+      return;
+    }
+    if (b.state === "error") {
+      this.legendShare.textContent = "Surrounding buildings could not be loaded.";
+      this.legendDate.textContent = "";
+      return;
+    }
+    const pct = b.total > 0 ? (100 * b.estimated) / b.total : 0;
+    this.legendShare.textContent = `${fmtPct.format(pct)}% of ${fmt0.format(b.total)} buildings have estimated heights`;
+    const date = [
+      `Buildings: ${b.sourceName ?? "extract"}${b.release ? ` ${b.release}` : ""}${b.fetched ? `, fetched ${b.fetched}` : ""}`,
+      `heights: Google Open Buildings 2.5D${b.gobYear ? ` (${b.gobYear})` : ""}`,
+    ];
+    this.legendDate.textContent = date.join(" · ");
+    if (b.hidden > 0) {
+      this.legendHidden.hidden = false;
+      this.legendHidden.textContent = `${fmt0.format(b.hidden)} existing building${b.hidden === 1 ? "" : "s"} on the plot hidden (the plot is assumed cleared).`;
+    }
   }
 
   private renderRoad(r: RoadView | null) {

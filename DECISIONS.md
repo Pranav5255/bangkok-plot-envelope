@@ -31,10 +31,12 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 ## D-7: All site data is baked at build time, not fetched live
 - Context: the public Overpass servers returned "at capacity" or took 117–137 s. Government ArcGIS services can go down.
 - Chosen: bake a dated extract into the app (zones, roads with ROW, stations, buildings), and show the data date in the UI.
+- What the UI shows (`data-date`, in the buildings legend): the Overture release (2026-11-18.0), the fetch date (2026-12-02) and the year of the Google Open Buildings 2.5D layer (2023), all read from `meta` of `buildings.geojson`, never typed in.
 
 ## D-8: Surrounding buildings come from Overture, with estimated heights shown honestly
 - Context: Overture has 969 buildings near Asok, against 656 in OSM. 41.6% of OSM buildings have any height tag.
-- Chosen: use the recorded height; else levels × 3.0 m; else a default by building type. Estimated heights are drawn lighter, and the legend gives their share.
+- Chosen: height precedence is recorded (Overture/OSM `height`) > `num_floors` × 3 m > Google Open Buildings 2.5D (2023 layer, p90 of the height pixels inside the footprint) > class default. The first three count as measured; only the class default counts as estimated. Estimated buildings are drawn in a lighter tint, and the legend shows their share of the extract, computed live from the file (11.7% of 17,999 in the current bake).
+- Buildings that stand on the plot (a footprint vertex inside the plot, or the footprint containing the plot centroid) are hidden, because the plot is assumed to be cleared for the new project.
 
 ## D-9: We never look at other candidates' public repos for this brief
 - The research found several on GitHub. None were opened.
@@ -61,7 +63,8 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 
 ## D-13: Frontage road = the plot edge with the smallest gap to the boundary of a roughly parallel public road
 - Chosen: the frontage road is the plot edge with the smallest gap to the boundary of a roughly parallel (≤ 25°) public road, within 30 m. The gap is the distance from the edge midpoint to the road centreline, minus half the right-of-way. The user can pick another edge. A picked edge with no road found keeps the previous width, labelled 'carried over', until the user types one. A plot with no road anywhere computes nothing. Right-of-way comes from the BMA registry, then OSM lanes × 3.5 m, then a class default (D-3). The panel always shows which source was used, and a typed width overrides it, labelled as the user's.
-- For a picked edge with no parallel road, the nearest road segment within 60 m at any angle is used. A new drawing, or a plot with a different number of corners, clears the picked edge and the typed width.
+- For a picked edge with no parallel road, the nearest road segment within 60 m at any angle is used. A new plot (a closed drawing, a preset, `setPlot` or a URL load) or a plot with a different number of corners clears the picked edge, the typed width and the carried-over road; a URL load then re-applies the edge and width it carries.
+- Motorways and their ramps (`motorway`, `motorway_link`, and `trunk_link` if present) are never a frontage road, because a plot cannot take access from an expressway.
 - Rejected: snapping to the nearest road at any angle. On corner plots it picks the side soi.
 
 ## D-14: How designs are generated and checked
@@ -72,3 +75,9 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - The office size tier (G56 ข้อ 20) is written in operating area, which we do not know, so GFA stands in for it; operating area is never larger than GFA, so this can only be stricter than the law.
 - No floor plate may be thinner than 3 m (2 × area ÷ perimeter), so a plot whose envelope is a 2 m sliver gets no design rather than an unbuildable one.
 - Not modelled: summed parking for mixed uses, the EIA's "usable area" (we use GFA, which is larger, so the flag errs early; a private office is flagged under ลำดับ 27 only when high-rise or extra-large, not by the residential 80-unit / 4,000 m² rule), and condo or office size clauses in zones other than 2556 พ.2/พ.3 (the checklist flags those for a manual look).
+
+## D-15: URL state
+- The query holds the ring at 7 decimals (about 1 cm), the road edge and width only when the user set them, the building type and the plan: `/?p=lng,lat;…&e=0&w=20&t=office&plan=2556`.
+- It is written with `replaceState` after each change (on drag end, not per drag frame), so the back button leaves the tool instead of stepping through every drag.
+- Bad or hostile values are dropped one by one, never trusted: numbers go through `Number()`, the plot is ignored if any coordinate is not finite or outside lon 90–110 / lat 0–25 or it has more than 200 corners, the type and plan come from allow-lists, the width must be finite and > 0, the edge an integer in range. The rest of the URL still loads, and no value is ever put into HTML.
+- Rejected: a hash route or `/plot/<id>` deep links. Those need a server rewrite, and plain queries work on Vercel static hosting as is.

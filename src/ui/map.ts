@@ -28,7 +28,7 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
   });
   map.addControl(new AttributionControl({ compact: false }), "bottom-right");
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-left");
-  map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
+  map.addControl(new ScaleControl({ unit: "metric" }), "top-left"); // bottom-left would sit under the long attribution line
   // A listener here replaces MapLibre's default console logging; tile errors are shown in the panel instead.
   // Only a failure of the style document itself (an error before the first "style.load" that is not about a
   // source or tile) swaps in a plain background, so drawing still works. Tile errors never replace the style.

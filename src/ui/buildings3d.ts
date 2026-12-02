@@ -1,0 +1,85 @@
+// Surrounding buildings in 3D (D-8). The source data is added once and never changed; only the filter changes.
+import type { ExpressionSpecification, FilterSpecification, Map as MlMap } from "maplibre-gl";
+import { pointInRing } from "../core";
+import type { BuildingIndex, BuildingSet, LngLat, LngLatRing } from "./data";
+import { centroid } from "./site";
+
+export const MEASURED_COLOUR = "#8f959d"; // recorded, levels × 3 m and Google Open Buildings 2.5D
+export const ESTIMATED_COLOUR = "#d7dbe0"; // class default: a lighter tint (fill-extrusion-opacity is not data-driven)
+export const BUILDINGS_CREDIT = "© OpenStreetMap contributors, Overture Maps Foundation, © Google Open Buildings 2.5D (CC BY 4.0)";
+
+const COLOUR: ExpressionSpecification = ["match", ["get", "height_source"], "estimate", ESTIMATED_COLOUR, MEASURED_COLOUR];
+
+/** Our layers the buildings must sit under, bottom first. */
+const ABOVE = ["roads", "road-frontage", "plot-frontage-edge", "plot-fill", "plot-line", "plot-vertex", "envelope"];
+
+export class BuildingLayer {
+  private data: BuildingSet | null = null;
+  private filter: FilterSpecification | null = null;
+
+  constructor(private map: MlMap) {
+    map.on("style.load", () => this.ensure());
+  }
+
+  /** Adds the source once. Later calls are ignored: the data never changes after the first add. */
+  setData(set: BuildingSet) {
+    if (this.data) return;
+    this.data = set;
+    this.ensure();
+  }
+
+  /** Hides the given building ids (the ones standing on the plot). */
+  hide(ids: string[]) {
+    this.filter = ids.length ? ["!", ["in", ["get", "id"], ["literal", ids]]] : null;
+    if (this.map.getLayer("buildings")) this.map.setFilter("buildings", this.filter);
+  }
+
+  private ensure() {
+    const map = this.map;
+    if (!this.data) return;
+    try {
+      if (!map.getSource("buildings")) {
+        map.addSource("buildings", { type: "geojson", data: this.data.geojson, attribution: BUILDINGS_CREDIT });
+      }
+      if (!map.getLayer("buildings")) {
+        const before = ABOVE.find((id) => map.getLayer(id));
+        map.addLayer({
+          id: "buildings", type: "fill-extrusion", source: "buildings",
+          ...(this.filter ? { filter: this.filter } : {}),
+          paint: {
+            "fill-extrusion-color": COLOUR,
+            "fill-extrusion-opacity": 0.85,
+            "fill-extrusion-height": ["coalesce", ["to-number", ["get", "height_m"]], 0],
+            "fill-extrusion-base": 0,
+          },
+        }, before);
+      }
+    } catch {
+      // style mid-swap; "style.load" adds it once the new style lands
+    }
+  }
+}
+
+/**
+ * Ids of the buildings that stand on the plot: footprint bbox overlaps the plot bbox, and either a footprint
+ * vertex lies inside the plot or the footprint contains the plot centroid. Planar test in lng/lat, which is
+ * fine at plot scale. The plot is assumed to be cleared for the new project (D-8).
+ */
+export function buildingsOnPlot(index: BuildingIndex, plot: LngLatRing | null): string[] {
+  if (!plot || plot.length < 3 || !plot.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) return [];
+  let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+  for (const [x, y] of plot) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
+  const c: LngLat = centroid(plot);
+  const out: string[] = [];
+  const b = index.bbox;
+  for (let i = 0, k = 0; i < index.ids.length; i++, k += 4) {
+    if (b[k] > e || b[k + 2] < w || b[k + 1] > n || b[k + 3] < s) continue;
+    const rings = index.rings[i];
+    let hit = false;
+    for (const r of rings) {
+      if (r.some((p) => pointInRing(p, plot)) || pointInRing(c, r)) { hit = true; break; }
+    }
+    if (hit) out.push(index.ids[i]);
+  }
+  return out;
+}
