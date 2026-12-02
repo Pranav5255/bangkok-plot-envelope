@@ -95,7 +95,7 @@ test("envelope: p95 time on a 12-vertex plot over 50 runs", () => {
   const k = ctx({ plot, roadRowM: 16 });
   c.computeEnvelope(k); // warm up
   const ms: number[] = [];
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < (PERF ? 50 : 5); i++) {
     const t0 = performance.now();
     c.computeEnvelope(k);
     ms.push(performance.now() - t0);

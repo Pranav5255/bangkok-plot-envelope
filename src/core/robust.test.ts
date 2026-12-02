@@ -264,7 +264,7 @@ describe("R32 timing: the full pipeline (rules, envelope, designs, checks)", () 
   test("demo L-plot: p95 < 150 ms and max < 300 ms over 30 runs", () => {
     const ctx = site();
     expect(pipeline(ctx).designs.length).toBeGreaterThanOrEqual(2);
-    const t = time(ctx, 30);
+    const t = time(ctx, PERF ? 30 : 3);
     console.info(`pipeline on the demo L: median ${t.median.toFixed(1)} ms, p95 ${t.p95.toFixed(1)} ms, max ${t.max.toFixed(1)} ms`);
     if (PERF) expect(t.p95).toBeLessThan(150); else expect(Number.isFinite(t.p95)).toBe(true);
     if (PERF) expect(t.max).toBeLessThan(300); else expect(Number.isFinite(t.max)).toBe(true);
@@ -272,7 +272,7 @@ describe("R32 timing: the full pipeline (rules, envelope, designs, checks)", () 
 
   test("200-vertex plot: p95 < 300 ms over 30 runs", () => {
     const ctx = site({ plot: CIRCLE200 });
-    const t = time(ctx, 30);
+    const t = time(ctx, PERF ? 30 : 3);
     console.info(`pipeline on the 200-vertex plot: median ${t.median.toFixed(1)} ms, p95 ${t.p95.toFixed(1)} ms, max ${t.max.toFixed(1)} ms`);
     if (PERF) expect(t.p95).toBeLessThan(300); else expect(Number.isFinite(t.p95)).toBe(true);
   }, 60_000);
