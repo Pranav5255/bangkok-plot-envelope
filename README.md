@@ -16,6 +16,8 @@ npm test          # unit and oracle tests
 npm run test:req  # requirement tests, JUnit in test-results/
 ```
 
+`src/core/property.test.ts` runs 300 seeded random plots (rectangles, L, U, T, star shapes, 3-8 m slivers, 50-20,000 m²) per property through the whole core. It checks that every envelope floor lies inside the plot and the floors add up to the envelope GFA, that every design reconciles (GFA = sum of floors, FAR = GFA ÷ plot, open space = plot − footprint) and passes its own checklist, and that a wider road or a deeper plot never lowers the allowed GFA where the law guarantees that (DECISIONS D-25).
+
 ## Rules applied
 
 Every rule on screen cites its source: instrument, article and a link.
