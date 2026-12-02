@@ -1,2 +1,4 @@
-const el = document.querySelector<HTMLElement>("#app")!;
-el.textContent = "Scaffold. Replace from the brief.";
+import "./styles/app.css";
+import { boot } from "./ui/app";
+
+boot();
