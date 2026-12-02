@@ -335,7 +335,7 @@ export class MassingLayer implements CustomLayerInterface {
     vertexColors: true, transparent: true, opacity: ENVELOPE_OPACITY, depthWrite: false, side: THREE.FrontSide,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   });
-  private readonly envelopeEdgeMat = new THREE.LineBasicMaterial({ color: ENVELOPE_EDGE, transparent: true, opacity: 0.6, depthWrite: false });
+  private readonly envelopeEdgeMat = new THREE.LineBasicMaterial({ color: ENVELOPE_EDGE, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly designMat = new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   });
