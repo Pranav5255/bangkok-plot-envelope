@@ -110,4 +110,4 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - PASS, FAIL and FLAG are shown as the word plus colour (badge and a coloured left edge), never colour alone. Each row shows label, required, actual and the check's source (instrument, article).
 - The reconciliation writes the three formulas with the design's own numbers: GFA = sum of floor areas (n floors), FAR = GFA ÷ plot area (the `far` check's actual), open space = plot area − footprint (the `osr` check's actual). The comparison table is always visible with one column per design; `passes` counts `pass === true`.
 - When `generateDesigns` returns `[]` for a valid plot, a "No design fits" box (`designs-empty`) names the binding rule from the envelope, and nothing is drawn (R29).
-- Still to come: the rules list, rule toggles (R25), yield assumptions (R49) and the print report (R47).
+- Still to come: rule toggles (R25), yield assumptions (R49) and the print report (R47).
