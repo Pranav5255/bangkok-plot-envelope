@@ -1,7 +1,9 @@
 // Overture buildings for the bake boxes, via DuckDB reading the public S3 GeoParquet.
-// Heights per DECISIONS.md D-8: recorded height; else num_floors x 3.0 m; else a default by class.
+// Heights per DECISIONS.md D-8, extended in D02: recorded height; else num_floors x 3.0 m; else Google Open Buildings
+// 2.5D (per-footprint sample, "gob25d"); else a default by class ("estimate").
 import { DuckDBInstance } from "@duckdb/node-api";
-import { BOXES, writeGeoJSON, today, roundCoords } from "./common.mjs";
+import { BOXES, writeGeoJSON, today, roundCoords, geomBbox } from "./common.mjs";
+import { gobSampler, GOB_META } from "./heights_gob.mjs";
 
 const STAC = "https://stac.overturemaps.org/catalog.json";
 const M_PER_LEVEL = 3.0;
@@ -58,33 +60,52 @@ export async function bakeBuildings() {
   const rows = reader.getRowObjectsJS();
   console.log(`buildings: ${rows.length} rows in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
+  // One GOB 2.5D sampler per box; a building uses the box that contains its bbox centre.
+  const samplers = {};
+  for (const b of BOXES) samplers[b.name] = await gobSampler(b);
+  const boxOf = (g) => {
+    const bb = geomBbox(g);
+    const cx = (bb.west + bb.east) / 2, cy = (bb.south + bb.north) / 2;
+    return BOXES.find((b) => cx >= b.west && cx <= b.east && cy >= b.south && cy <= b.north)
+      ?? BOXES.find((b) => bb.west <= b.east && bb.east >= b.west && bb.south <= b.north && bb.north >= b.south);
+  };
+
   const features = [];
   for (const r of rows) {
+    const geometry = roundCoords(JSON.parse(r.g), 7);
+    if (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon") continue;
+    const box = boxOf(geometry);
+    const gob = box ? samplers[box.name](geometry) : null;
     let height_m, height_source;
     if (r.height != null && r.height > 0) { height_m = r.height; height_source = "recorded"; }
     else if (r.num_floors != null && r.num_floors > 0) { height_m = r.num_floors * M_PER_LEVEL; height_source = "levels"; }
+    else if (gob) { height_m = gob.height_m; height_source = GOB_META.id; }
     else { height_m = CLASS_DEFAULT[r.class] ?? UNKNOWN_DEFAULT; height_source = "estimate"; }
-    const geometry = roundCoords(JSON.parse(r.g), 7);
-    if (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon") continue;
-    features.push({
-      type: "Feature",
-      geometry,
-      properties: {
-        id: r.id,
-        height_m: Math.round(height_m * 10) / 10,
-        height_source,
-        class: r.class ?? null,
-        num_floors: r.num_floors ?? null,
-        src: (r.datasets || []).join(","),
-      },
-    });
+    const props = {
+      id: r.id,
+      height_m: Math.round(height_m * 10) / 10,
+      height_source,
+      class: r.class ?? null,
+      num_floors: r.num_floors ?? null,
+      src: (r.datasets || []).join(","),
+      // The GOB sample is kept on every building it covers, so the UI and audits can compare it with OSM values.
+      gob_m: gob ? Math.round(gob.height_m * 10) / 10 : null,
+    };
+    if (gob?.capped) props.gob_capped = true;
+    features.push({ type: "Feature", geometry, properties: props });
   }
   const meta = {
-    source: `Overture Maps Foundation, buildings theme, release ${release} (${src}); heights: recorded > num_floors x ${M_PER_LEVEL} m > class default`,
+    source: `Overture Maps Foundation, buildings theme, release ${release} (${src}); heights: recorded > num_floors x ${M_PER_LEVEL} m > ${GOB_META.source} > class default`,
     fetched: today(),
-    licence: "ODbL 1.0 (OpenStreetMap-derived) / CDLA-Permissive 2.0 (other sources); © OpenStreetMap contributors, Overture Maps Foundation",
+    licence: `Footprints: ODbL 1.0 (OpenStreetMap-derived) / CDLA-Permissive 2.0 (other sources); © OpenStreetMap contributors, Overture Maps Foundation. Heights "${GOB_META.id}": ${GOB_META.licence}`,
     release,
     boxes: BOXES,
+    height_sources: {
+      recorded: "Overture height (OSM height tag)",
+      levels: `Overture num_floors x ${M_PER_LEVEL} m`,
+      [GOB_META.id]: `${GOB_META.source}; ${GOB_META.statistic}; values clip at ${GOB_META.cap_m} m (gob_capped: true when >= 95 m)`,
+      estimate: "class default (see DATA.md)",
+    },
   };
   await writeGeoJSON("buildings.geojson", features, meta);
   return features;
