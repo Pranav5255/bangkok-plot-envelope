@@ -23,6 +23,7 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 ## D-5: Zone numbers come from the gazette table; the zone code comes from the GIS
 - Context: the city's GIS has wrong values on 2 of 44 พ.3 polygons (พ.3-16 shows FAR 8 / OSR 4; the gazette says 7 / 4.5).
 - Chosen: take the zone code from the polygon, and FAR, OSR and use rules from our table transcribed from the gazette.
+- Draft plan: the table holds only the codes whose numbers were verified (พ.5 = 7 / 5.5%, ย.15 = 8 / 5%, ย.8 = 4.5 / 8.5%). Every other draft code returns null, so the tool shows no draft rules there rather than guessed ones. Open question: the draft's full zone table and its permeable-ground share were not transcribed; 50% is carried over from the 2556 plan. ส. (2556) sets no FAR or OSR and also returns null.
 
 ## D-6: Open space is checked both ways, and the stricter result binds
 - MR55 ข้อ 33 measures against the largest floor. The BMA ordinance and the high-rise rule measure against land area. Each design's checklist shows both.
