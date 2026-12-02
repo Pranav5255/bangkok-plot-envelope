@@ -2,10 +2,14 @@
 //   slab  "Full-plate slab": the largest ground plate the open-space rules allow (and no larger than the allowed GFA,
 //         so a size-tier cap still leaves a design), stacked until the allowed GFA;
 //   tower "Slender tower":   about half that plate, so it climbs higher for the same floor area and frees ground.
+//         For type "lowrise" the envelope stops below 23 m (envelope.ts `lowrise-height`, DECISIONS D-19), so the half
+//         plate cannot climb past the slab's floor area: it is the same strategy, named "Compact block", and gives
+//         less floor area on more open ground.
 // Each floor n is (plate ∩ envelope floor n), so every floor inherits the envelope's setbacks and height plane.
 // A design is only returned if it passes every check in checks.ts (EIA is a flag, not a failure).
 
 import { checkDesign, parkingRequired } from "./checks";
+import { switchedOff } from "./envelope";
 import { plotArea, usablePlot } from "./geometry";
 import { insetPaths, intersect, multiPaths, simplifyPaths, toMultiRing } from "./offset";
 import { openSpaceRequired, zoningOpenSpace } from "./rules";
@@ -91,7 +95,8 @@ export function generateDesigns(ctx: SiteContext, env: Envelope): Design[] {
   const towerPlate = towerT === null ? [] : plateAt(towerT);
 
   const out: Design[] = [];
-  for (const [id, name, plate] of [["slab", "Full-plate slab", slabPlate], ["tower", "Slender tower", towerPlate]] as const) {
+  const towerName = ctx.type === "lowrise" && !switchedOff(ctx).has("lowrise-height") ? "Compact block" : "Slender tower";
+  for (const [id, name, plate] of [["slab", "Full-plate slab", slabPlate], ["tower", towerName, towerPlate]] as const) {
     const d = build(id, name, plate);
     if (d) out.push(d);
   }

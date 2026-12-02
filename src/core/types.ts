@@ -32,7 +32,8 @@ export interface ZoneRules {
 
 export type RuleId =
   | "far" | "osr" | "permeable" | "open-space-bc" | "road-setback" | "side-setback" | "highrise-setback"
-  | "highrise-gate" | "height-plane" | "condo-tier" | "office-tier" | "floor-height" | "parking" | "eia";
+  | "highrise-gate" | "height-plane" | "condo-tier" | "office-tier" | "floor-height" | "parking" | "eia"
+  | "lowrise-height";
 
 export interface RuleSource { instrument: string; article: string; url: string }
 

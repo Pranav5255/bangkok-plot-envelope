@@ -54,7 +54,7 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
   return { map, loaded };
 }
 
-// --- Site layers (B02): roads, the frontage road and edge, and the 3D envelope and design (three.js, D-19). ---
+// --- Site layers (B02): roads, the frontage road and edge, and the 3D envelope and design (three.js, D-20). ---
 
 const ROAD_ACCENT = "#e0761b"; // frontage road and edge: warm accent, distinct from the plot blue
 const emptyFc = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
@@ -67,7 +67,7 @@ export class SiteLayers {
   private data: Record<string, GeoJSON.FeatureCollection> = {
     roads: emptyFc(), "road-frontage": emptyFc(), "plot-frontage-edge": emptyFc(),
   };
-  /** The envelope and the selected design: one three.js custom layer, not fill-extrusion (D-19). */
+  /** The envelope and the selected design: one three.js custom layer, not fill-extrusion (D-20). */
   private massing: MassingLayer;
 
   constructor(private map: MlMap) {

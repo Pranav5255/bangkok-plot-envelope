@@ -1,11 +1,11 @@
 // The rules that apply to a plot (CONTRACT applicableRules, fixed ids). Values are numbers for this plot.
 // affects: "envelope" = the rule shapes the 3D envelope or its allowed GFA; "check" = it is checked per design.
 
-import { minFloorHeightM } from "./checks";
+import { LOWRISE_ARTICLE, minFloorHeightM } from "./checks";
 import { computeEnvelope, switchedOff, TOGGLEABLE_RULES } from "./envelope";
 import { plotArea } from "./geometry";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  condoTier, condoTierStatus, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { Envelope, Rule, SiteContext } from "./types";
@@ -75,6 +75,15 @@ export function applicableRules(ctx: SiteContext): Rule[] {
       value: 2 * W, unit: "m", source: SRC.mr55("ข้อ 44"), affects: "envelope" },
   ];
 
+  if (ctx.type === "lowrise") {
+    // DECISIONS D-19: low-rise means below the 23 m high-rise line; the value is the top of the highest whole floor.
+    const f2f = ctx.floorToFloorM ?? 3.0;
+    const top = Number.isFinite(f2f) && f2f > 0 ? lowRiseTopM(f2f) : HIGH_RISE_M;
+    rules.push({
+      id: "lowrise-height", title: `Low-rise residential: below ${HIGH_RISE_M} m, no high-rise rules (top floor ≤ ${fmt(top)} m at ${fmt(f2f)} m floor-to-floor)`,
+      value: r2(top), unit: "m", source: SRC.mr33(LOWRISE_ARTICLE), affects: "envelope",
+    });
+  }
   if (ctx.type === "condo" && condoTierStatus(ctx.plan, ctx.zoneCode) !== "unknown") {
     const modelled = condoTierStatus(ctx.plan, ctx.zoneCode) === "modelled";
     const cap = modelled ? condoTier(0, W, ctx.stationDistanceM).maxGfaM2 : Infinity;

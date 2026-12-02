@@ -109,7 +109,6 @@ export function boot() {
     designs: [], checks: {}, designsNote: null, origin: null,
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
-  let urlReady = false; // the URL is only written after the boot restore, so an early recompute cannot wipe it
   let buildingLayer: BuildingLayer | null = null;
   let roadError: string | null = null;
   let layers: SiteLayers | null = null;
@@ -192,20 +191,17 @@ export function boot() {
     performance.measure("buildings:hide", { start: t0 }); // timing only, read by perf checks
   }
 
-  /** Writes the shareable state with replaceState (never a history entry, never a reload). */
-  function writeUrl() {
-    if (!urlReady || s.dragging) return;
+  /** Builds the share link for the current state. The address bar is never written (D-13). */
+  function shareLink(): string | null {
     const plot = s.plot && s.plot.length ? s.plot : null;
-    const q = encode({
+    if (!plot) return null;
+    return location.origin + location.pathname + encode({
       plot,
-      edge: plot && s.edgeUserPicked ? s.pickedEdge : null,
-      width: plot ? s.rowOverrideM : null,
-      // With no plot, defaults stay out of the URL so an untouched page keeps a clean "/".
-      type: plot || s.type !== "condo" ? s.type : null,
-      plan: plot || s.plan !== "2556" ? s.plan : null,
+      edge: s.edgeUserPicked ? s.pickedEdge : null,
+      width: s.rowOverrideM,
+      type: s.type,
+      plan: s.plan,
     });
-    const next = `${location.pathname}${q}${location.hash}`;
-    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
   }
 
   /** Road edge, width and source for the current plot (D-13). Fills s.road*, returns nothing. */
@@ -347,7 +343,6 @@ export function boot() {
     drawSite(origin);
     s.lastUpdateMs = performance.now() - t0;
     render();
-    writeUrl();
     if (s.tilt && s.envelope && s.envelope.floors.length > 0) {
       if (map.getPitch() < 45) {
         if (s.tilt === "jump") map.jumpTo({ pitch: 50 });
@@ -380,6 +375,7 @@ export function boot() {
 
   const panel = new Panel(panelEl, {
     onDraw: () => drawer?.start(),
+    onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
       if (!s.ctx || !Number.isInteger(i) || i < 0 || i >= s.ctx.plot.length) return;
@@ -476,14 +472,14 @@ export function boot() {
   }
 
   // Boot from the URL (R33): plan, then type, then the plot through loadPlot, then edge and width; one recompute.
-  const fromUrl = decode(location.search);
+  const fromUrl = decode(location.hash, location.search);
+  // The opened link leaves a clean address bar (D-13).
+  if (location.hash || location.search) history.replaceState(history.state, "", location.pathname);
   if (fromUrl.plan) s.plan = fromUrl.plan;
   if (s.plan !== "2556" && !fromUrl.plot) void loadPlan(s.plan).then(recompute);
   if (fromUrl.type) s.type = fromUrl.type;
   if (fromUrl.plot) {
-    void loadPlot(fromUrl.plot, { edge: fromUrl.edge, width: fromUrl.width }).finally(() => { urlReady = true; writeUrl(); });
-  } else {
-    void ready.finally(() => { urlReady = true; writeUrl(); });
+    void loadPlot(fromUrl.plot, { edge: fromUrl.edge, width: fromUrl.width });
   }
 
   const app = {
@@ -495,7 +491,7 @@ export function boot() {
       designs: s.designs,
       checks: s.checks,
       lastUpdateMs: s.lastUpdateMs,
-      hiddenBuildingIds: [...s.hiddenIds], // existing buildings on the plot, hidden from the 3D view (D-19)
+      hiddenBuildingIds: [...s.hiddenIds], // existing buildings on the plot, hidden from the 3D view (D-20)
     }),
     setPlot: (ring: LngLat[]) => loadPlot(ring),
     getView: () => {

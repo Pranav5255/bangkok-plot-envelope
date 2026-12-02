@@ -74,7 +74,7 @@ function properCross(a: LngLat, b: LngLat, c: LngLat, d: LngLat): boolean {
  * vertex lies inside the plot, a plot vertex or the plot centroid lies inside the footprint, or an edge of one
  * crosses an edge of the other (a building straddling the plot line). A neighbour that only touches the plot line
  * is kept. Planar test in lng/lat, which is fine at plot scale. The plot is assumed to be cleared for the new
- * project, so these are hidden from the 3D view (D-8, D-19).
+ * project, so these are hidden from the 3D view (D-8, D-20).
  */
 export function buildingsOnPlot(index: BuildingIndex, plot: LngLatRing | null): string[] {
   if (!plot || plot.length < 3 || !plot.every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) return [];
