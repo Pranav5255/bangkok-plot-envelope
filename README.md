@@ -16,6 +16,8 @@ npm run test:req  # requirement tests, JUnit in test-results/
 
 ## Rules applied
 
+Every rule on screen cites its source: instrument, article and a link.
+
 Values are for zone พ.3 (2556 plan). Where a value depends on the site, the example is the 40 × 60 m test plot on a 10 m road, 200 m from a platform.
 
 | Rule id | What it limits | พ.3 value | Source |

@@ -80,6 +80,18 @@ export function loadZones(plan: Plan): Promise<ZoneSet> {
   return p;
 }
 
+/** The raw GIS FAR / OSR attributes of a zone code (audit values, D-5). null when absent. */
+export function gisValues(plan: Plan, code: string): { far: number; osr: number } | null {
+  const set = loaded[plan];
+  if (!set) return null;
+  for (const f of set.geojson.features) {
+    if (f.properties?.code !== code) continue;
+    const far = Number(f.properties.gis_far), osr = Number(f.properties.gis_osr);
+    if (Number.isFinite(far) && Number.isFinite(osr)) return { far, osr };
+  }
+  return null;
+}
+
 export const zonesLoaded = (plan: Plan): ZoneSet | null => loaded[plan] ?? null;
 export const bakeBoxes = (): BakeBox[] | null => boxes;
 
