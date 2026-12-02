@@ -21,6 +21,9 @@ export const HIGH_RISE_M = 23;
  */
 export const lowRiseTopM = (f2fM: number): number => Math.floor((HIGH_RISE_M - 1e-9) / f2fM) * f2fM;
 
+/** MR55 ข้อ 22 (mr55.txt:185-189): dwelling rooms 2.60 m, offices 3.00 m. */
+export const minFloorHeightM = (t: BuildingType) => (t === "office" ? 3.0 : 2.6);
+
 /** MR55 ข้อ 1: "large building" = total or any floor > 2,000 m², or height ≥ 15 m with area > 1,000 m². */
 export function isLargeBuilding(b: { heightM: number; floorAreaM2: number }): boolean {
   return b.floorAreaM2 > 2000 || (b.heightM >= 15 && b.floorAreaM2 > 1000);

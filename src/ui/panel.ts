@@ -22,6 +22,7 @@ export interface PanelView {
   road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
   envelope: Envelope | null;
   rules: Rule[];
+  effectsPending?: boolean; // switchable rules' off-effects not computed yet: show "calculating…" (D-26)
   rulesNote: string | null;
   disabledRules: string[];
   highlightRule: string | null;
