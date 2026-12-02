@@ -1,4 +1,6 @@
-# App
+# Bangkok Plot Envelope
+
+Draw a plot in Bangkok (zone พ.3, 2556 city plan) and see the rules that apply to it with their sources, the 3D allowed building envelope among the real surrounding buildings, and concept designs with a checklist, updating live.
 
 ## Run
 
@@ -37,7 +39,7 @@ Values are for zone พ.3 (2556 plan). Where a value depends on the site, the ex
 | `parking` | Parking spaces | max(1 per 120 m² for a large building, 1 per unit when units are ≥ 60 m²); office 1 per 60 m² | BKK ข้อ 83-85 |
 | `eia` | Flag, not a ban: an environmental impact report is needed | ≥ 80 units or ≥ 4,000 m² (residential); high-rise or extra-large private office | MNRE EIA notification 2566, ลำดับ 31 and 27 |
 
-`highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`) to see how much floor area each one takes away (`gfaEffectM2`, in m²).
+`highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`). Each one reports `offEffect`: what switching it off does to the allowed floor area (the smallest of FAR × plot, the envelope's floor area and the size caps) and, separately, to the geometric envelope, both signed. When the allowed floor area does not move, the limit that binds instead is named, for example "no effect on allowed floor area here: FAR binds" (DECISIONS D-22).
 FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16).
 
 Low-rise residential (`lowrise-height`, type `lowrise` only) stays below the 23 m high-rise line (MR33 ข้อ 1; Building Control Act s.4): its floors stop at the tallest whole floor below 23 m (21 m at 3.0 m floor-to-floor), and its floor area stays under 10,000 m², so none of the high-rise or extra-large rules (6 m all round, the frontage gate, FAR ≤ 10) applies. Each low-rise design gets a `lowrise-height` check. The rule can be switched off like the three above; a design at or above 23 m is then flagged, never passed (DECISIONS D-19).
@@ -45,7 +47,7 @@ Low-rise residential (`lowrise-height`, type `lowrise` only) stays below the 23 
 Input limits: a plot must have at least 3 distinct corners, must not cross itself, and must be at least 20 m² (`validatePlot`); anything else gets an empty envelope marked `input` and no design.
 No design floor plate is thinner than 3 m (2 × area ÷ perimeter, `MIN_PLATE_THICKNESS_M`), so a plot whose envelope is only a sliver gets no design.
 
-Every design carries a pass/fail checklist with the same ids, each with the required value, the design's actual value and the source. A design is only shown if it passes every check; the EIA is shown as a flag.
+Every design carries a checklist with the same ids, each with the required value, the design's actual value, the source, and PASS, FAIL or FLAG. The generator never returns a design with a FAIL row: it drops the top floor until no check fails, and if nothing fits it shows "No design fits" with the binding rule. A design with FLAG rows is shown. A FLAG means "look at this, it is not a pass": the EIA report threshold is reached; a size clause is not modelled for this zone or plan (for example `condo-tier` under the draft plan); or a rule is switched off in the what-if view and the design meets only the relaxed value (the row states the legal value).
 
 In the app, each design carries a sourced checklist and a GFA / FAR / open-space reconciliation, and a side-by-side table compares them.
 
@@ -66,8 +68,19 @@ See DECISIONS.md.
 
 "Copy share link" gives a `#s=` link that reopens the same plot, road edge, width, type and plan; the address bar itself never shows coordinates, and the token hides the plot but does not encrypt it.
 
+## Rule toggles
+
+Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback, and the low-rise height cap for low-rise) has an "Apply" checkbox in the rules list. This is a what-if view: the row leads with the change in allowed floor area, then the change in the geometric envelope, and the envelope is labelled "not legal" while any rule is off. Switching a rule off can also lower the allowed floor area: on a narrow road the road setback is less than the 3 m side setback that replaces it.
+
 ## Limits
 
-To be written.
+- **One zone, three areas.** Rules are transcribed for zone พ.3 of the 2556 Bangkok city plan. Site data covers three boxes only: On Nut (2.5 km), Phrom Phong (1.5 km) and Phaya Thai (0.6 km, zones, roads and platforms only, no buildings). A plot elsewhere, or across a zone boundary, gets no envelope.
+- **Data is a dated snapshot, not live.** Everything was baked on 2026-12-02 (UTC): zones from the BMA GIS, roads from OpenStreetMap (base 2026-12-02), building footprints from Overture Maps release 2026-11-18.0. Changes after that date are not in the app.
+- **Surrounding building heights are mostly derived, some estimated.** 86.4% of the 17,999 buildings take their height from Google Open Buildings 2.5D (2023 satellite layer), which reads tall towers low: mean absolute error against OSM heights is 7.8 m in On Nut and 15.4 m in Phrom Phong, and towers over 100 m read tens of metres low, because the model clips at 100 m. 11.7% have no measured height and use a class default (12–36 m); they are drawn in a lighter tint. They are context, not survey data.
+- **Road widths are not a legal survey.** Right-of-way comes from the BMA road registry for 15% of road ways, from OSM lanes × 3.5 m for 4%, and from a class default (for example 8 m for an unnamed residential soi) for the remaining 81%. The registry contradicts itself in places: Sukhumvit is 31 m west of Soi 52 and 30 m east of it; On Nut Road is 23, 25 or 30 m by district (the app takes the narrowest, 23 m); Soi Sukhumvit 50 is 15 m in one layer and 11.5 m in another. The panel shows the source and any conflicting values, and a typed width overrides them. The road width drives the height plane and the size caps, so check it.
+- **Frontage road.** The road is matched to the plot edge that runs roughly parallel to it (within 25°), on the outside of the plot, within 30 m. A picked edge with no such road gets no road and nothing is computed until its width is typed. Whether the frontage road joins another public road ≥ 10 m wide (MR33 ข้อ 2) is not checked.
+- **Draft plan.** The 4th-revision draft is not in force. Its toggle uses only the draft zone codes whose FAR and OSR were verified (พ.5, ย.15, ย.8); other draft zones show no rules rather than guessed ones. The draft's permeable-ground share was not found, so the 2556 value (50%) is carried over, and the draft's condo and office size clauses are not modelled (flagged in the checklist).
+- **Zone numbers.** FAR and OSR come from the gazette table, not the city GIS, which has wrong values on some polygons (พ.3-16 shows FAR 8 / OSR 4; the gazette says 7 / 4.5). The app shows both when they differ.
+- **Rules not modelled:** setback reductions for blank party walls (MR55 ข้อ 50), so narrow shophouse plots (about 8 m wide) often get no design; summed parking for mixed uses; the EIA's "usable area" (GFA is used, so the flag comes early); the office tier's operating area (GFA is used, which is stricter); size clauses in zones other than 2556 พ.2/พ.3; fire-code, structural, airport-height and heritage controls; land-use permissions beyond the three building types.
+- **Concept designs are massing studies.** Two simple strategies (full-plate slab and a smaller plate), whole floors only, a fixed floor-to-floor height, and fixed yield assumptions (70% sellable, 35 m² average unit; not editable in the app). They are not architectural designs or a permit check.
 
-Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback) has an "Apply" checkbox in the rules list, a what-if view that shows what the rule costs in GFA and is labelled "not legal" while off.
