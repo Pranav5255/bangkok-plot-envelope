@@ -48,6 +48,8 @@ Low-rise residential (`lowrise-height`, type `lowrise` only) stays below the 23 
 
 Corner plots (`SiteContext.extraRoads`, core only for now): every extra plot edge that faces a public road gets its own road setback (MR55 ข้อ 41, from that road's width) and its own height plane (MR55 ข้อ 44, 2 × (its width + distance)). The envelope keeps the lowest plane at every point. Each such edge is listed and checked as `road-setback-edge-<i>` and `height-plane-edge-<i>`. Up to 3 extra roads are used. Bad entries are ignored. Without extra roads the result is exactly as before, so a side street counts as a plain side. The high-rise gate and the size tiers still use the main road. MR55 ข้อ 45/46, under which a corner of two unequal roads may measure to the wider road, is not modelled, so the corner envelope is on the strict side (DECISIONS D-A07).
 
+Road width: a road right-of-way above 100 m (or not a number) gets an empty envelope marked `input` and no design; the core bounds are `MIN_ROW_M` = 3 and `MAX_ROW_M` = 100, and only the upper one is enforced in the core (DECISIONS D-A09).
+
 Input limits: a plot must have at least 3 distinct corners, must not cross itself, and must be at least 20 m² (`validatePlot`); anything else gets an empty envelope marked `input` and no design.
 No design floor plate is thinner than 3 m (2 × area ÷ perimeter, `MIN_PLATE_THICKNESS_M`), so a plot whose envelope is only a sliver gets no design.
 

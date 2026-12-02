@@ -12,6 +12,10 @@ import { zoneCategory } from "./zones";
 
 export interface BuildingSize { storeys: number; heightM: number; floorAreaM2: number; isHouse: boolean }
 
+/** Road right-of-way bounds the core accepts (DECISIONS D-A09). Bangkok public roads are about 4-80 m wide, and the tallest height plane is 2 × the distance to the far road boundary. */
+export const MIN_ROW_M = 3;
+export const MAX_ROW_M = 100;
+
 /** High-rise threshold: 23.00 m (Building Control Act s.4; MR33). */
 export const HIGH_RISE_M = 23;
 

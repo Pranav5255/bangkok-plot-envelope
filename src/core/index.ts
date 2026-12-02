@@ -12,7 +12,7 @@ export {
   signedArea, thaiUnits, usablePlot, validatePlot,
 } from "./geometry";
 export {
-  condoTier, condoTierStatus, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, officeTier, officeTierStatus,
+  condoTier, condoTierStatus, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, MAX_ROW_M, MIN_ROW_M, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, STATION_RADIUS_M, zoningOpenSpace,
 } from "./rules";
 export type { BuildingSize, TierStatus } from "./rules";
