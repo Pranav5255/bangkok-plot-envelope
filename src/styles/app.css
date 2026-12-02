@@ -96,3 +96,11 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .compare th, .compare td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .compare th[scope="row"], .compare thead th:first-child { text-align: left; color: var(--muted); font-weight: 500; }
 .compare thead th { font-weight: 600; }
+.rgroup { font-size: 12px; margin: 10px 0 4px; color: var(--muted); font-weight: 600; }
+.rule { padding: 6px 0; border-top: 1px solid var(--line); }
+.rule .rtitle { overflow-wrap: anywhere; }
+.rule .rvalue { font-weight: 700; font-variant-numeric: tabular-nums; }
+.rule .rsrc { font-size: 12px; color: var(--muted); }
+.conflict { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); border-left: 4px solid #d97706; }
+.conflict[hidden] { display: none; }
+.conflict .ctitle { font-weight: 700; }

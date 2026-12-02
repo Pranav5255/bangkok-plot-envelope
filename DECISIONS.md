@@ -82,6 +82,13 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Bad or hostile values are dropped one by one, never trusted: numbers go through `Number()`, the plot is ignored if any coordinate is not finite or outside lon 90–110 / lat 0–25 or it has more than 200 corners, the type and plan come from allow-lists, the width must be finite and > 0, the edge an integer in range. The rest of the URL still loads, and no value is ever put into HTML.
 - Rejected: a hash route or `/plot/<id>` deep links. Those need a server rewrite, and plain queries work on Vercel static hosting as is.
 
+## D-16: Rules list with sources, and the GIS vs gazette conflict box
+- Every rule from `applicableRules` is one element (`rule-<id>`) showing its title, its value with unit (`Number(value.toFixed(2))`, no trailing `.00`, "no limit" for `Infinity`), `source.instrument`, `source.article` and a link to `source.url`. Rules are grouped "Shapes the envelope" and "Checked on each design". Invalid plot, outside or several zones: one line, no numbers.
+- Where the city GIS `gis_far`/`gis_osr` differ from the gazette table (`zoneRules`), a box shows both and says the gazette (ราชกิจจานุเบกษา, G56 ข้อ 20) is used: the GIS attribute is a data-entry value, not law (D-5). It is hidden when they agree.
+- R25 toggles wait for a Lane A change: a `disabledRules` option on the context plus a per-rule GFA effect.
+- Lane A / data items found, not patched here (B04 may not touch `src/core/` or `public/data/`): (1) the `eia` source wording failed R21's citation pattern; Lane A fixed it on main (ff6a001) and the UI shows the core's wording unchanged, so R21 passes. (2) The พ.3-16 zones are now baked (D03, main 25fff5d). Remaining gap: the Phaya Thai box has no roads or platforms, so no road, envelope or rules are computed there and the two [R50] tests time out at `settled()`. This is tracked as data task D04. The conflict box itself is built, and its hidden-when-equal half is verified.
+- A failure inside `applicableRules` is shown in the rules list as "Rules could not be listed: …", not swallowed.
+
 ## D-13: No coordinates in the address bar; share links carry an opaque token
 - The candidate decided this on 3 Dec 2026, after seeing raw lon/lat in the URL.
 - Chosen: the address bar stays clean while you edit. "Copy share link" builds a link whose state is a compact token in the URL fragment (`#s=…`), so it is never sent to the server and is not readable as coordinates.
