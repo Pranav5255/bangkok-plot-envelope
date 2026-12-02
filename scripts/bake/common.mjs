@@ -22,7 +22,8 @@ export const BOXES = [
 ];
 
 // Extra boxes for the ZONES bake only (no buildings or roads): the พ.3-16 data-conflict site (R50, D-5), Phaya Thai.
-export const ZONE_BOXES = [...BOXES, boxAround("phayathai", 13.7583, 100.5329, 0.6)];
+export const PHAYATHAI_BOX = boxAround("phayathai", 13.7583, 100.5329, 0.6);
+export const ZONE_BOXES = [...BOXES, PHAYATHAI_BOX];
 
 export const UA = "bkk-envelope-bake/0.1 (static site data bake)";
 
