@@ -81,3 +81,8 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - It is written with `replaceState` after each change (on drag end, not per drag frame), so the back button leaves the tool instead of stepping through every drag.
 - Bad or hostile values are dropped one by one, never trusted: numbers go through `Number()`, the plot is ignored if any coordinate is not finite or outside lon 90–110 / lat 0–25 or it has more than 200 corners, the type and plan come from allow-lists, the width must be finite and > 0, the edge an integer in range. The rest of the URL still loads, and no value is ever put into HTML.
 - Rejected: a hash route or `/plot/<id>` deep links. Those need a server rewrite, and plain queries work on Vercel static hosting as is.
+
+## D-13: No coordinates in the address bar; share links carry an opaque token
+- The candidate decided this on 3 Dec 2026, after seeing raw lon/lat in the URL.
+- Chosen: the address bar stays clean while you edit. "Copy share link" builds a link whose state is a compact token in the URL fragment (`#s=…`), so it is never sent to the server and is not readable as coordinates.
+- Limit, stated plainly: the token hides the plot but does not encrypt it, so anyone can decode it. Fully private links would need short IDs stored on a server, which we did not build.
