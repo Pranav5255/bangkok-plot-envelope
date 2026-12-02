@@ -149,3 +149,10 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - `src/ui/report.ts` builds it from the same state `getState()` returns (plot, rules, envelope, designs, checks); the reconciliation text mirrors designs.ts. The "Print report" button is in the panel header and is disabled with no valid plot, where the report reads "No valid plot".
 - Print CSS: A4, 10 mm margin, 8.5 pt text (7.5 pt for rule and check rows), two columns; the preset-1 plot with two designs prints on one page (checked by PDF render).
 - For the test author: R07's footprint assertion is blocked by the 6 m high-rise strip (R16), which applies on every edge and beats the 2 m road setback at ROW 30, so the footprint is identical for edge 0 and edge 2. Not a UI bug; not touched here.
+
+## D-22: Yield assumptions are editable in the UI and always labelled as assumptions
+- Defaults come from core `DEFAULT_ASSUMPTIONS` (70% efficiency, 35 m² unit); the UI invents no numbers of its own.
+- Convention: the UI works in percent (1 to 100), core in a fraction (0 to 1). `app.ts` divides by 100 when building `SiteContext.assumptions`.
+- Sellable area and units shown are `Design.nsaM2` and `Design.units` from state, never recomputed in the UI, so cards, compare table and report agree.
+- Input is validated in the UI (efficiency in [1, 100], unit size finite and > 0). A bad value shows a message, keeps the last valid value and never reaches core, which would throw RangeError.
+- Every figure is labelled "(assumed)" and the report states the assumptions used. The yield cells sit in their own block because designs.ts belongs to the envelope/design lane.
