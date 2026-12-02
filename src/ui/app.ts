@@ -45,7 +45,6 @@ interface State {
   pickedEdge: number | null;
   detectedEdge: number | null; // what findFrontage chose, for the "faces" label
   road: Road | null;
-  lastRoad: { name: string; rowM: number } | null; // the last road found for this plot, for "carried over"
   rowOverrideM: number | null;
   rowSource: string | null;
   roadNote: string | null;
@@ -69,6 +68,8 @@ interface State {
 }
 
 const BUILDINGS_ERROR = "Could not load the surrounding buildings, so the 3D context is not shown. Reload the page to try again.";
+export const NO_EDGE_ROAD_NAME = "No public road found along this edge: type its right-of-way";
+export const NO_EDGE_ROAD_MSG = "No public road found along this edge: type its right-of-way to compute the envelope.";
 export const NO_ROAD_MSG = "No public road found next to this plot. Pick the edge that faces the road and type its width.";
 const ROW_SOURCE: Record<string, string> = { bma: "BMA road registry (กทม.)", osm_lanes: "OSM lanes × 3.5 m" };
 const rowSourceText = (r: Road) => ROW_SOURCE[r.props.row_source] ?? `class default for ${r.props.class}: estimate`;
@@ -108,7 +109,7 @@ export function boot() {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
-    lastRoad: null, rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
+    rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
@@ -122,7 +123,7 @@ export function boot() {
     const conflict = s.road?.props.bma_name ? s.roads?.conflicts.get(s.road.props.bma_name) ?? null : null;
     return {
       pending: !s.roads || !s.platforms,
-      name: s.road ? roadLabel(s.road.props) : s.lastRoad && s.roadEdge != null ? "No public road found for this edge" : null,
+      name: s.road ? roadLabel(s.road.props) : s.edgeUserPicked && s.roadEdge != null ? NO_EDGE_ROAD_NAME : null,
       rowM: s.ctx?.roadRowM ?? null,
       source: s.rowSource,
       override: s.rowOverrideM,
@@ -240,7 +241,6 @@ export function boot() {
     } else {
       edge = auto?.edge ?? null;
       match = auto;
-      if (!auto) s.lastRoad = null; // nothing next to this plot: nothing to carry over either
     }
     s.roadEdge = edge;
     let baseRow: number | null = null;
@@ -248,13 +248,11 @@ export function boot() {
       s.road = match.road;
       baseRow = match.road.props.row_m;
       s.rowSource = rowSourceText(match.road);
-      s.lastRoad = { name: roadLabel(match.road.props), rowM: baseRow };
-    } else if (edge != null && s.lastRoad) {
-      baseRow = s.lastRoad.rowM;
-      s.rowSource = `carried over from ${s.lastRoad.name}; type this road's width`;
     } else {
+      // No road along this edge: nothing is carried over from another edge (AUDIT-4 critical 4, D-13 as amended by
+      // D-22). The user types this edge's right-of-way; until then nothing is computed.
       s.rowSource = null;
-      if (s.rowOverrideM == null || edge == null) s.roadNote = NO_ROAD_MSG;
+      if (s.rowOverrideM == null || edge == null) s.roadNote = s.edgeUserPicked && edge != null ? NO_EDGE_ROAD_MSG : NO_ROAD_MSG;
     }
     if (s.rowOverrideM != null) s.rowSource = "typed by user (override)";
     return s.rowOverrideM ?? baseRow;
@@ -365,6 +363,8 @@ export function boot() {
               ? "Allowed envelope: not available yet (core pending)"
               : `Allowed envelope could not be computed: ${msg}`;
           }
+        } else {
+          s.rulesNote = "The plot is valid, but the road is missing: pick the edge that faces the road and type its right-of-way";
         }
       }
     }
@@ -383,14 +383,13 @@ export function boot() {
 
   /**
    * A new or reshaped plot. A fresh plot (drawing closed, preset, setPlot, URL) or a changed vertex count drops the
-   * edge pick, the typed width and the carried-over road; only the URL restore re-applies edge and width after it.
+   * edge pick and the typed width; only the URL restore re-applies edge and width after it.
    */
   function plotChanged(ring: LngLatRing | null, fresh: boolean) {
     const countChanged = (ring?.length ?? 0) !== (s.plot?.length ?? 0);
     if (fresh || countChanged) {
       s.edgeUserPicked = false;
       s.pickedEdge = null;
-      s.lastRoad = null;
     }
     if (fresh || countChanged) s.rowOverrideM = null;
     if (!ring || ring.length === 0) s.disabledRules = []; // cleared plot: back to the legal envelope
@@ -423,6 +422,8 @@ export function boot() {
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
       if (!s.ctx || !Number.isInteger(i) || i < 0 || i >= s.ctx.plot.length) return;
+      // A typed width belongs to the edge it was typed for; picking another edge drops it, so no width is carried over.
+      if (i !== s.roadEdge) s.rowOverrideM = null;
       s.edgeUserPicked = true;
       s.pickedEdge = i;
       recompute();

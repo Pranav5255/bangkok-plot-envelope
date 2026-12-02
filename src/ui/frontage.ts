@@ -1,11 +1,10 @@
 // Which plot edge faces a public road, and which road (D-13). Works in local metres around the plot centroid.
-import { pointSegDist, segSegDist, toLocal, type Ring } from "../core";
+import { pointSegDist, signedArea, toLocal, type Ring } from "../core";
 import type { LngLat, Road } from "./data";
 
 export const SEARCH_M = 80; // roads whose segments lie further than this from the plot are ignored
 export const PARALLEL_DEG = 25; // "roughly parallel": angle between the edge and the road segment
 export const MAX_GAP_M = 30; // edge midpoint to the road boundary (centreline distance − ROW/2)
-export const PICKED_EDGE_M = 60; // a user-picked edge with no parallel road takes the nearest road within this
 
 /** A plot cannot take access from an expressway, so these classes are never a frontage road (roads.geojson has motorway and motorway_link). */
 export const NO_ACCESS_CLASSES = new Set(["motorway", "motorway_link", "trunk_link", "expressway"]);
@@ -48,14 +47,30 @@ function lineAngle(a: Pt, b: Pt, c: Pt, d: Pt): number {
 
 const halfRow = (r: Road) => (r.props.row_m ?? 0) / 2;
 
-/** Best roughly parallel road for one edge: smallest gap to the road boundary, gap ≤ 30 m. */
+/** Point of segment c–d closest to p. */
+function closestOnSeg(p: Pt, c: Pt, d: Pt): Pt {
+  const dx = d[0] - c[0], dy = d[1] - c[1], L2 = dx * dx + dy * dy;
+  const t = L2 > 0 ? Math.max(0, Math.min(1, ((p[0] - c[0]) * dx + (p[1] - c[1]) * dy) / L2)) : 0;
+  return [c[0] + t * dx, c[1] + t * dy];
+}
+
+/**
+ * Best roughly parallel road for one edge: smallest gap to the road boundary, gap ≤ 30 m, and the road on the
+ * OUTSIDE of the edge. Without the side test a back edge or an inner notch edge parallel to the frontage, within
+ * 30 m of the road but facing away from it across the plot's own land, was matched to the frontage road (AUDIT-4).
+ */
 function parallelFor(plot: Ring, i: number, segs: Seg[]): FrontageMatch | null {
   const a = plot[i] as Pt, b = plot[(i + 1) % plot.length] as Pt;
   if (a[0] === b[0] && a[1] === b[1]) return null;
   const mid: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  // Outward normal: right of the edge direction for a counter-clockwise ring, left for a clockwise one.
+  const ccw = signedArea(plot) >= 0 ? 1 : -1;
+  const out: Pt = [ccw * (b[1] - a[1]), -ccw * (b[0] - a[0])];
   let best: FrontageMatch | null = null;
   for (const sg of segs) {
     if (lineAngle(a, b, sg.a, sg.b) > PARALLEL_DEG) continue;
+    const q = closestOnSeg(mid, sg.a, sg.b);
+    if ((q[0] - mid[0]) * out[0] + (q[1] - mid[1]) * out[1] <= 0) continue;
     const gap = pointSegDist(mid, sg.a, sg.b) - halfRow(sg.road);
     if (gap > MAX_GAP_M) continue;
     if (!best || gap < best.gapM) best = { edge: i, road: sg.road, gapM: gap };
@@ -79,19 +94,11 @@ export function findFrontage(plot: Ring, roads: Road[], origin: LngLat): Frontag
 }
 
 /**
- * The road for an edge the user picked: the parallel match if there is one, else the nearest road segment
- * within 60 m at any angle, else null.
+ * The road for an edge the user picked: the nearest roughly parallel public road along THAT edge, with the same
+ * tolerances as the automatic pick (≤ 25°, gap ≤ 30 m), else null. Never a road found for another edge, and never
+ * a road at any angle: a back edge or an inner notch edge does not face the road that runs past the front (D-22).
  */
 export function roadForEdge(edge: number, plot: Ring, roads: Road[], origin: LngLat): FrontageMatch | null {
   if (!Number.isInteger(edge) || edge < 0 || edge >= plot.length) return null;
-  const segs = nearbySegments(plot, roads, origin, Math.max(SEARCH_M, PICKED_EDGE_M));
-  const par = parallelFor(plot, edge, segs);
-  if (par) return par;
-  const a = plot[edge] as Pt, b = plot[(edge + 1) % plot.length] as Pt;
-  let best: FrontageMatch | null = null, bestD = Infinity;
-  for (const sg of segs) {
-    const d = segSegDist(a, b, sg.a, sg.b);
-    if (d <= PICKED_EDGE_M && d < bestD) { bestD = d; best = { edge, road: sg.road, gapM: d - halfRow(sg.road) }; }
-  }
-  return best;
+  return parallelFor(plot, edge, nearbySegments(plot, roads, origin, SEARCH_M));
 }
