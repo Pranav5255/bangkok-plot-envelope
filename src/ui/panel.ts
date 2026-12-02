@@ -1,5 +1,6 @@
 // Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
-import { plotArea, thaiUnits, zoneRules, type BuildingType, type Plan } from "../core";
+import { plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan } from "../core";
+import type { RoadProps } from "./data";
 import type { SiteResult } from "./site";
 
 export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
@@ -15,13 +16,53 @@ export interface PanelView {
   dataError: string | null;
   mapNote: string | null;
   drawing: boolean;
+  road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
+  envelope: Envelope | null;
+  envelopeNote: string | null;
+}
+
+export interface RoadView {
+  pending: boolean; // roads or platforms still loading
+  name: string | null;
+  rowM: number | null;
+  source: string | null;
+  override: number | null;
+  edges: number[]; // edge lengths in metres, ctx.plot order
+  roadEdge: number | null;
+  detectedEdge: number | null;
+  detectedName: string | null;
+  note: string | null;
+  conflictRows: number[] | null; // the BMA registry lists several widths for this road
+  station: { name: string; distanceM: number } | null;
+  stationMissing: boolean;
 }
 
 export interface PanelHandlers {
   onDraw: () => void;
   onType: (t: BuildingType) => void;
   onPlan: (p: Plan) => void;
+  onEdge: (edge: number) => void;
+  onWidth: (rowM: number | null) => void;
 }
+
+/** "ถนนสุขุมวิท (Sukhumvit Road)"; falls back to the BMA name, then the OSM class. */
+export function roadLabel(p: RoadProps): string {
+  if (p.name_th) return p.name && p.name !== p.name_th ? `${p.name_th} (${p.name})` : p.name_th;
+  if (p.name) return p.name;
+  if (p.bma_name) return p.bma_name;
+  return `Unnamed ${p.class} road`;
+}
+
+/** Short English labels for Envelope.binding ids (CONTRACT "Fixed ids"). */
+const BINDING: Record<string, string> = {
+  far: "FAR (zone)", osr: "open space ratio (zone)", permeable: "permeable area", "open-space-bc": "open space (Building Control Act)",
+  "road-setback": "road setback", "side-setback": "side setbacks", "highrise-setback": "high-rise 6 m setbacks",
+  "highrise-gate": "high-rise gate (road width / frontage)", "height-plane": "height plane (2 × road width)",
+  "condo-tier": "condo size tier (road width / station)", "floor-height": "floor height", parking: "parking", eia: "EIA threshold",
+  zone: "zone rules not transcribed",
+};
+const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const fmtM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
 const fmt1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtWah = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -50,6 +91,18 @@ export class Panel {
   private planSel: HTMLSelectElement;
   private banner: HTMLElement;
   private envelope: HTMLElement;
+  private roadName: HTMLElement;
+  private roadWidth: HTMLElement;
+  private roadSource: HTMLElement;
+  private widthInput: HTMLInputElement;
+  private widthMsg: HTMLElement;
+  private edgeSel: HTMLSelectElement;
+  private roadNote: HTMLElement;
+  private conflict: HTMLElement;
+  private station: HTMLElement;
+  private roadBody: HTMLElement;
+  private roadEmpty: HTMLElement;
+  private edgeKey = "";
 
   constructor(root: HTMLElement, handlers: PanelHandlers) {
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
@@ -79,7 +132,49 @@ export class Panel {
     this.error = h("p", { class: "alert", role: "alert", "data-testid": "plot-error", hidden: "" });
     this.zone = h("div", { class: "zone", "data-testid": "zone-code" });
     this.warning = h("p", { class: "alert", role: "alert", "data-testid": "zone-warning", hidden: "" });
-    this.envelope = h("p", { class: "muted", "data-testid": "envelope-stats" }, "Allowed envelope: not available yet");
+    this.envelope = h("div", { class: "env", "data-testid": "envelope-stats" }, "Allowed envelope: not available yet");
+
+    // Road block (D-3, D-13)
+    this.roadName = h("p", { class: "value", "data-testid": "road-name" });
+    this.roadWidth = h("span", { class: "row-w", "data-testid": "road-width" });
+    this.roadSource = h("span", { class: "row-src", "data-testid": "road-width-source" });
+    this.widthInput = h("input", {
+      type: "number", min: "1", step: "0.5", inputmode: "decimal", id: "road-width-input", "data-testid": "road-width-input",
+      placeholder: "type to override",
+    }) as HTMLInputElement;
+    this.widthMsg = h("p", { class: "alert", role: "alert", hidden: "" });
+    const apply = () => {
+      const raw = this.widthInput.value.trim();
+      if (raw === "") { this.widthMsg.hidden = true; handlers.onWidth(null); return; }
+      const v = Number(raw);
+      if (!Number.isFinite(v) || v <= 0) {
+        this.widthMsg.hidden = false;
+        this.widthMsg.textContent = "Type a right-of-way width in metres, greater than 0. The value was not applied.";
+        return;
+      }
+      this.widthMsg.hidden = true;
+      handlers.onWidth(v);
+    };
+    this.widthInput.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+    this.widthInput.addEventListener("change", apply);
+    this.edgeSel = h("select", { "data-testid": "road-edge-select", id: "road-edge-select" }) as HTMLSelectElement;
+    this.edgeSel.addEventListener("change", () => {
+      const i = Number(this.edgeSel.value);
+      if (this.edgeSel.value !== "" && Number.isInteger(i)) handlers.onEdge(i);
+    });
+    this.roadNote = h("p", { class: "alert", role: "status", hidden: "" });
+    this.conflict = h("p", { class: "hint", hidden: "" });
+    this.station = h("p", { class: "station" });
+    this.roadEmpty = h("p", { class: "muted" }, "—");
+    this.roadBody = h("div", { hidden: "" },
+      this.roadName,
+      h("p", { class: "row" }, this.roadWidth, " · ", this.roadSource),
+      this.conflict,
+      h("div", { class: "field" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
+      h("div", { class: "field" }, h("label", { for: "road-width-input" }, "Right-of-way (m)"), this.widthInput),
+      this.widthMsg,
+      this.roadNote,
+      this.station);
 
     root.append(
       h("header", { class: "head" },
@@ -94,7 +189,8 @@ export class Panel {
         this.banner),
       h("section", { class: "card" }, h("h2", {}, "Plot area"), this.area, this.error),
       h("section", { class: "card" }, h("h2", {}, "Zone"), this.zone, this.warning),
-      h("section", { class: "card" }, h("h2", {}, "Envelope"), this.envelope),
+      h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
+      h("section", { class: "card" }, h("h2", {}, "Allowed envelope"), this.envelope),
     );
   }
 
@@ -140,5 +236,76 @@ export class Panel {
     } else {
       this.zone.append(h("span", { class: "muted" }, "—"));
     }
+
+    this.renderRoad(v.road);
+    this.renderEnvelope(v);
+  }
+
+  private renderRoad(r: RoadView | null) {
+    this.roadBody.hidden = !r;
+    this.roadEmpty.hidden = !!r;
+    if (!r) return;
+    if (r.pending) {
+      this.roadName.textContent = "Loading roads…";
+      this.roadWidth.textContent = "";
+      this.roadSource.textContent = "";
+    } else {
+      this.roadName.textContent = r.name ?? "—";
+      this.roadWidth.textContent = r.rowM != null ? `${fmtM.format(r.rowM)} m right-of-way` : "width unknown";
+      this.roadSource.textContent = r.source ?? "no source";
+    }
+    this.conflict.hidden = !r.conflictRows;
+    this.conflict.textContent = r.conflictRows
+      ? `The BMA registry lists more than one width for this road (${r.conflictRows.map((x) => fmtM.format(x)).join(", ")} m). It is not a legal survey; type the width if you know it.`
+      : "";
+
+    // One option per edge; rebuilt only when the edges or the detected road change.
+    const key = JSON.stringify([r.edges.map((x) => x.toFixed(1)), r.detectedEdge, r.detectedName, r.roadEdge == null]);
+    if (key !== this.edgeKey) {
+      this.edgeKey = key;
+      const opts: HTMLOptionElement[] = [];
+      if (r.roadEdge == null) opts.push(h("option", { value: "", disabled: "" }, "Pick the edge that faces the road") as HTMLOptionElement);
+      r.edges.forEach((len, i) => {
+        const faces = i === r.detectedEdge && r.detectedName ? ` · faces ${r.detectedName}` : "";
+        opts.push(h("option", { value: String(i) }, `Edge ${i + 1} (${fmtM.format(len)} m)${faces}`) as HTMLOptionElement);
+      });
+      this.edgeSel.replaceChildren(...opts);
+    }
+    this.edgeSel.value = r.roadEdge == null ? "" : String(r.roadEdge);
+
+    // Keep what the user is typing; otherwise show the override (or nothing).
+    if (document.activeElement !== this.widthInput) this.widthInput.value = r.override != null ? String(r.override) : "";
+
+    this.roadNote.hidden = !r.note;
+    this.roadNote.textContent = r.note ?? "";
+    this.station.textContent = r.pending ? ""
+      : r.station ? `Nearest BTS/MRT platform: ${r.station.name}, ${fmt0.format(r.station.distanceM)} m`
+      : r.stationMissing ? "Nearest BTS/MRT platform: unknown (no platform data)" : "";
+  }
+
+  private renderEnvelope(v: PanelView) {
+    const el = this.envelope;
+    el.replaceChildren();
+    const e = v.envelope;
+    if (!e) {
+      const msg = v.envelopeNote
+        ?? (v.road?.note ? "Allowed envelope: needs the road edge and its width." : "Allowed envelope: not available yet");
+      el.append(h("p", { class: "muted" }, msg));
+      return;
+    }
+    const lab = (b: string) => BINDING[b] ?? b;
+    if (e.floors.length === 0) {
+      el.append(h("p", {}, "Nothing can be built on this plot."),
+        h("p", { class: "muted" }, `Removed by: ${e.binding.map(lab).join(", ") || "the setbacks"}.`));
+      return;
+    }
+    const row = (k: string, val: string) => h("div", { class: "kv" }, h("span", { class: "k" }, k), h("span", { class: "v" }, val));
+    el.append(
+      row("Max floor area (GFA)", `${fmt0.format(e.maxGfaM2)} m²`),
+      row("Geometric envelope", `${fmt0.format(e.geomGfaM2)} m²`),
+      row("Max height", `${fmtM.format(e.maxHeightM)} m`),
+      row("Floors", fmt0.format(e.floors.length)),
+      h("p", { class: "binding" }, `Binding: ${e.binding.map(lab).join(", ") || "none"}`),
+    );
   }
 }
