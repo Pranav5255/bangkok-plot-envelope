@@ -13,6 +13,7 @@ Lng/lat rings (WGS84), closing point not repeated, counter-clockwise. Made on 20
 | `adv_bowtie` | The corners of `pointA_sq30` in bow-tie order: self-intersecting. | — |
 | `adv_cross_zone` | 150 × 265 m box spanning point C and 13.7090, 100.5960 (which zoning.md:231 places in ย.7-20). | 2556 GIS intersect query returns **ย.๗-๒๐, พ.๓-๓๓, ย.๙-๒๖**. |
 | `adv_outside_donmueang` | 30 × 30 m square at 13.9126, 100.6068 (Don Mueang, ~23 km north of On Nut), outside the baked On Nut extract. | 2556 GIS: ส.-๑ (government land, no FAR). |
+| `p316_sq30` | 30 × 30 m square centred on 13.7583, 100.5329 (Phaya Thai / Ratchathewi), the most interior point of 2556 GIS polygon OBJECTID 214 (≈110 m from its edge). Added by the test author on branch tests-03 (2026-12-03) for R50. | 2556 GIS intersect query: only **พ.๓-๑๖** (OBJECTID 214), attributes `LUP_FAR` 8.0, `LUP_OSR` 4.0; the gazette gives พ.3 = 7 / 4.5 (G56 ข้อ 20, zoning.md:76, 94-97). Draft: พ.5-21 (FAR 7, OSR 5.5) plus a road polygon. Polygon fetched with `where=OBJECTID IN (214,234)&outSR=4326&f=geojson` on the same layer. |
 
 Areas (`areaM2`) use the WGS84 meridional and prime-vertical radii at the plot's latitude.
 
