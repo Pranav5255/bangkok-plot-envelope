@@ -1,4 +1,4 @@
-// The envelope solid against the core's own levels: closed, the levels inside it, no per-floor lines (D-21).
+// The envelope solid against the core's own levels: closed, the levels inside it, no per-floor lines (D-22).
 import { expect, test } from "vitest";
 import * as THREE from "three";
 import { computeEnvelope, type SiteContext } from "../core";

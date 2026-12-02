@@ -1,4 +1,4 @@
-// The allowed envelope and the selected design in 3D: one three.js custom layer inside the MapLibre map (D-21).
+// The allowed envelope and the selected design in 3D: one three.js custom layer inside the MapLibre map (D-22).
 // fill-extrusion stays for the context buildings only: it cannot draw a translucent solid without its inner faces
 // stacking up, and two extrusions with coplanar faces z-fight (brief/research/stack.md, renderer split).
 //

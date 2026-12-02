@@ -112,3 +112,28 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rule .reffect, .rule .rfixed { font-size: 12px; }
 .rule .rtoggle { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; cursor: pointer; }
 .env .alert-off { margin: 0 0 6px; padding: 4px 8px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 700; }
+
+/* Print report (R47, D-21): hidden on screen, the only thing shown when printing. */
+.print-btn { margin-top: 6px; }
+.report { display: none; }
+@media print {
+  @page { size: A4; margin: 10mm; }
+  html, body { height: auto; overflow: visible; background: #fff; }
+  .layout, .panel, .map, #app, [data-testid="map"], .maplibregl-map, .maplibregl-canvas-container,
+  [data-testid="draw-plot"], [data-testid="type-select"], [data-testid="plan-select"], [data-testid="road-width-input"], [data-testid="road-edge-select"],
+  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"] { display: none !important; }
+  .report { display: block; font-size: 8.5pt; line-height: 1.25; color: #000; }
+  .report h1 { font-size: 13pt; margin: 0 0 4pt; }
+  .report h2 { font-size: 9pt; margin: 0 0 2pt; color: #000; }
+  .report p { margin: 0 0 1.5pt; }
+  .report .rblock { break-inside: avoid; border: 0.5pt solid #999; border-radius: 3pt; padding: 3pt 5pt; margin-bottom: 3pt; overflow-wrap: anywhere; }
+  .report .rcols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6pt; align-items: start; }
+  .report [data-testid="report-rules"] { column-count: 2; column-gap: 8pt; }
+  .report [data-testid="report-rules"] h2 { column-span: all; }
+  .report .rrule, .report .rcheck { break-inside: avoid; font-size: 7.5pt; }
+  .report .rcheck.fail b { color: #a40e26; }
+  .report .rcheck.pass b { color: #116329; }
+  .report .rcheck.flag b { color: #7d4e00; }
+  .report .roff { font-weight: 700; }
+  .report .rfoot { font-size: 7.5pt; color: #444; }
+}
