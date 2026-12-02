@@ -78,7 +78,7 @@ test("[R32] plot, road width, type and plan changes recompute without reload; p9
   expect(navs).toBe(0);
 });
 
-test("[R33] the URL reproduces plot, road width, type and plan", async ({ page, context }) => {
+test("[R33] the address bar shows no coordinates; the share link (opaque #s= token) reproduces plot, road width, type and plan", async ({ page, context }) => {
   await open(page);
   const f = PLOTS.sukhumvit_p333_L;
   await setPlot(page, f.ring);
@@ -88,8 +88,16 @@ test("[R33] the URL reproduces plot, road width, type and plan", async ({ page, 
   await page.getByTestId("road-width-input").press("Enter");
   await expect.poll(async () => (await state(page)).ctx.roadRowM).toBe(20);
   const a = await state(page);
+  // Candidate decision D-13: no raw coordinates in the address bar, ever.
+  const COORD = /\d{2,3}\.\d{4,}/;
+  expect(page.url(), "address bar").not.toMatch(COORD);
+  expect(new URL(page.url()).searchParams.has("p"), "no p= query").toBe(false);
+  await page.getByTestId("share-button").click();
+  const link = await page.getByTestId("share-link").evaluate((el: any) => (el.value ?? el.textContent ?? "").trim());
+  expect(link, "share link uses a fragment token").toMatch(/#s=[A-Za-z0-9_-]{8,}/);
+  expect(link, "share link hides coordinates").not.toMatch(COORD);
   const p2 = await context.newPage();
-  await open(p2, page.url().replace(/^https?:\/\/[^/]+/, ""));
+  await open(p2, link.replace(/^https?:\/\/[^/]+/, ""));
   await settled(p2);
   const b = await state(p2);
   expect(b.plot.length).toBe(a.plot.length);
@@ -97,7 +105,8 @@ test("[R33] the URL reproduces plot, road width, type and plan", async ({ page, 
   expect(b.ctx.type).toBe("office");
   expect(b.ctx.roadRowM).toBe(20);
   expect(b.ctx.plan).toBe(a.ctx.plan);
-  expect(b.envelope.maxGfaM2).toBeCloseTo(a.envelope.maxGfaM2, 0);
+  expect(b.ctx.roadEdge).toBe(a.ctx.roadEdge);
+  expect(p2.url(), "opened link: address bar clean after load").not.toMatch(COORD);
 });
 
 test("[R36] no console errors, failed requests or leaked keys through a full session", async ({ page }) => {
