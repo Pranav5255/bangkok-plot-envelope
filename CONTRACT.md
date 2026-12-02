@@ -2,10 +2,19 @@
 
 These are the only interfaces between the core, the data, the UI and the tests. Change this file only on a `tests-*` branch or with the planner's approval.
 
+## Changes made by the test author (branch tests-01)
+Data schemas and the planner's test ids are unchanged. Added or made precise:
+1. Geometry types `Ring` / `MultiRing` (below). Footprints and floor polygons are `MultiRing` (disjoint outer rings, no holes).
+2. `ZoneRules` shape, fixed rule/check ids, and nine small pure helpers exported from `src/core/index.ts` (they are what the oracle tests hand-check): `roadSetbackM`, `sideSetbackM`, `highRiseGate`, `heightPlaneMaxM`, `openSpaceRequired`, `zoningOpenSpace`, `condoTier`, `setbackFootprint`, `distanceToNearestM`. `toLocal` is re-exported from `index.ts`.
+3. `Envelope` gains `geomGfaM2`; floor numbering, the height-plane datum and envelope policy are fixed (section "Envelope semantics").
+4. `Design` gains `permeableM2` and `floorToFloorM`.
+5. UI: new test ids `road-edge-select` and `rule-toggle-<id>`; `window.__app` gains `getView()` and `project()`; drawing gesture and invalid-plot state are specified.
+
 ## Coordinates
 - Data files use WGS84 lon/lat (EPSG:4326).
-- The core works in **metres** in a local tangent plane centred on the plot centroid. `src/core/geo.ts` exports `toLocal(origin, [lon, lat]) → [x, y]` and `toLngLat(origin, [x, y])`, with x = east and y = north. Error must stay under 0.1% within 2 km of the origin.
-- Polygons are arrays of `[x, y]` rings, outer ring counter-clockwise, without the closing point repeated.
+- The core works in **metres** in a local tangent plane centred on the plot centroid. `src/core/geo.ts` exports `toLocal(origin, [lon, lat]) → [x, y]` and `toLngLat(origin, [x, y])`, with x = east and y = north. Error must stay under 0.1% within 2 km of the origin (vs. WGS84 ellipsoid distances). `index.ts` re-exports both.
+- `type Ring = [number, number][]` — outer ring, counter-clockwise, closing point **not** repeated. `type MultiRing = Ring[]`.
+- Functions that take a plot accept either orientation; areas are always ≥ 0.
 
 ## Data files (`public/data/`, baked by `scripts/bake/*`; each file carries `"meta": {"source", "fetched", "licence"}`)
 | File | Content | Feature properties |
@@ -21,25 +30,62 @@ These are the only interfaces between the core, the data, the UI and the tests. 
 type Plan = "2556" | "draft";
 type BuildingType = "condo" | "office" | "lowrise";
 interface SiteContext {
-  plot: [number, number][];        // local metres, CCW
+  plot: Ring;                      // local metres, CCW
   roadEdge: number;                // index i of the edge plot[i] -> plot[i+1] that faces the road
-  roadRowM: number;                // right-of-way width, metres
+  roadRowM: number;                // right-of-way width, metres; the plot edge is the road boundary
   zoneCode: string;                // e.g. "พ.3-33" (normalised)
   plan: Plan;
   type: BuildingType;
-  stationDistanceM: number | null; // distance from the plot to the nearest platform edge
+  stationDistanceM: number | null; // distance from the plot to the nearest platform edge (null = no platform in data)
   floorToFloorM?: number;          // default: 3.0 condo/lowrise, 3.6 office
 }
+interface ZoneRules { zone: string; far: number; osrPct: number; permeablePctOfOpen: number; nameTh: string; nameEn: string; colour: string }
+
 normalizeZoneCode(code: string): string;              // Thai digits → Arabic digits, trimmed
-zoneRules(plan: Plan, zoneCode: string): ZoneRules | null;
-plotArea(plot): number; thaiUnits(m2): { rai: number; ngan: number; wah: number };
-validatePlot(plot): { ok: true } | { ok: false; reason: string };
+zoneRules(plan: Plan, zoneCode: string): ZoneRules | null;   // numbers from the gazette table, never from GIS attributes; null if unknown
+plotArea(plot: Ring): number; thaiUnits(m2): { rai: number; ngan: number; wah: number };  // rai, ngan integers; wah may be fractional
+validatePlot(plot: Ring): { ok: true } | { ok: false; reason: string };   // fails: < 3 distinct vertices, self-intersection, area < 20 m²
 applicableRules(ctx: SiteContext): Rule[];             // each Rule: { id, title, value, unit, source: { instrument, article, url }, affects: "envelope" | "check" }
-computeEnvelope(ctx: SiteContext): Envelope;           // { footprint, floors: { level, z, polygon, area }[], maxHeightM, maxGfaM2, binding: string[] }
-generateDesigns(ctx: SiteContext, env: Envelope): Design[];   // >= 2 when feasible; { id, name, floors: { level, z, h, polygon, area, use }[], gfa, footprintArea, heightM, units, parking }
+computeEnvelope(ctx: SiteContext): Envelope;           // { footprint: MultiRing, floors: { level, z, polygon: MultiRing, area }[], maxHeightM, maxGfaM2, geomGfaM2, binding: string[] }
+generateDesigns(ctx: SiteContext, env: Envelope): Design[];   // >= 2 when feasible, [] when not; { id, name, floors: { level, z, h, polygon: MultiRing, area, use }[], gfa, footprintArea, heightM, units, parking, permeableM2, floorToFloorM }
 checkDesign(ctx: SiteContext, d: Design): Check[];     // { id, label, required, actual, pass: boolean | "flag", source }
+
+// Small pure helpers (hand-checked by tests/oracle):
+roadSetbackM(rowM: number, b: { storeys: number; heightM: number; floorAreaM2: number; isHouse: boolean }): number;
+    // MR55 ข้อ 41 / BKK ข้อ 50, as a distance from the road boundary (= the plot's road edge); centreline rules give max(0, c - W/2)
+sideSetbackM(heightM: number): number;                 // walls with openings: <= 9 → 2; 9 < H < 23 → 3 (MR55 ข้อ 50); >= 23 → 6 (MR33 ข้อ 4)
+highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number }): { allowed: boolean; reason: string };   // MR33 ข้อ 2
+heightPlaneMaxM(distFromRoadEdgeM: number, rowM: number): number;   // MR55 ข้อ 44: 2 × (rowM + dist)
+openSpaceRequired(type: BuildingType, plotAreaM2: number, largestFloorM2: number): { byFloorM2: number; byLandM2: number; requiredM2: number; binding: "MR55 ข้อ 33" | "BKK ข้อ 52" };
+zoningOpenSpace(r: ZoneRules, gfaM2: number): { minOpenM2: number; minPermeableM2: number };   // OSR% × GFA; permeable = 50% of it
+condoTier(gfaM2: number, rowM: number, stationDistanceM: number | null): { allowed: boolean; maxGfaM2: number };   // G56 ข้อ 20(9); maxGfaM2 = Infinity when unlimited
+setbackFootprint(plot: Ring, distances: number[]): MultiRing;   // points at distance >= distances[i] from every edge i; [] when nothing is left
+distanceToNearestM(plot: Ring, targets: Ring[]): number | null;  // min distance plot ↔ any target ring (a 1-point ring is a point); 0 if they overlap; null if no targets
 ```
 
+### Fixed ids
+Rule ids (`Rule.id`, `Check.id`, `Envelope.binding`, `rule-<id>`): `far`, `osr`, `permeable`, `open-space-bc`, `road-setback`, `side-setback`, `highrise-setback`, `highrise-gate`, `height-plane`, `condo-tier`, `floor-height`, `parking`, `eia`.
+- `condo-tier` is present only when `type === "condo"`. `eia` passes `true` when not triggered and `"flag"` when triggered (≥ 80 units or ≥ 4,000 m², EIA ลำดับ 31).
+- Check units: `far` actual/required are ratios (GFA ÷ plot area, zone max FAR); `osr`, `permeable` and `open-space-bc` are m² (actual open space or permeable area vs the minimum); `parking` is a count of spaces; `floor-height` is metres.
+- `checkDesign` returns at least: `far`, `osr`, `permeable`, `open-space-bc`, `road-setback`, `side-setback`, `height-plane`, `highrise-gate`, `floor-height`, `parking`, `eia`, plus `condo-tier` for condos.
+
+### Envelope semantics
+- Floor `level` is 1-based; level n sits at `z = (n − 1) × floorToFloorM`; its top is `z + floorToFloorM`. The height plane is applied to the floor's **top** (MR55 ข้อ 44: every point of the floor polygon satisfies `top ≤ 2 × (roadRowM + distance to the road edge)`).
+- `floors` lists every level whose slice area is > 0.5 m², bottom up. `geomGfaM2 = Σ floors.area`. `maxHeightM` = top of the highest floor.
+- `maxGfaM2 = min(far × plotArea, geomGfaM2, condo-tier cap, 10 × plotArea if high-rise/extra-large (MR33 ข้อ 5), < 10,000 if the high-rise gate fails)`.
+- Policy: if the high-rise gate passes, the envelope is the high-rise envelope (every edge ≥ 6 m, MR33 ข้อ 4, combined with the road setback by max). If it fails, the envelope is capped to floors whose top is < 23 m, side setbacks follow that height class (MR55 ข้อ 50), and `binding` includes `highrise-gate`.
+- Façades are assumed to have openings (no blank-wall reductions).
+- A plot where no footprint is left has `floors: []`, `maxGfaM2: 0`, and `binding` names the rule(s) that removed it.
+
 ## UI test ids (`data-testid`)
-`map`, `draw-plot`, `plot-area`, `plot-error`, `zone-code`, `zone-warning`, `road-name`, `road-width`, `road-width-source`, `road-width-input`, `type-select`, `plan-select`, `plan-draft-banner`, `rules-list`, `rule-<id>`, `envelope-stats`, `design-tab-<id>`, `checklist-<designId>`, `check-<designId>-<checkId>`, `reconciliation`, `preset-<n>`, `data-date`, `legend-estimated-share`.
-The page exposes `window.__app.getState()` → `{ plot, ctx, rules, envelope, designs, checks, lastUpdateMs }` so e2e tests can assert numbers without reading pixels, and `window.__app.setPlot(lngLatRing)` to drive the plot without mouse-drawing.
+`map`, `draw-plot`, `plot-area`, `plot-error`, `zone-code`, `zone-warning`, `road-name`, `road-width`, `road-width-source`, `road-width-input`, `road-edge-select`, `type-select`, `plan-select`, `plan-draft-banner`, `rules-list`, `rule-<id>`, `rule-toggle-<id>`, `envelope-stats`, `design-tab-<id>`, `checklist-<designId>`, `check-<designId>-<checkId>`, `reconciliation`, `preset-<n>`, `data-date`, `legend-estimated-share`.
+- `type-select` and `plan-select` are `<select>`s with option values `condo|office|lowrise` and `2556|draft`. `road-edge-select` is a `<select>` whose option values are edge indices. `road-width-input` is a number `<input>` (typing a value and pressing Enter or blurring applies it). `rule-toggle-<id>` is a checkbox (checked = rule applied) for rules that affect the envelope.
+- Drawing: click `draw-plot`, click on the map once per vertex, and click the first vertex again to close. The plot's vertices can then be dragged.
+- `preset-1` … `preset-3` (at least) load real plots in the zone; at least one is not a rectangle.
+
+The page exposes `window.__app`:
+- `getState()` → `{ plot, ctx, rules, envelope, designs, checks, lastUpdateMs }`. `plot` is the current lng/lat ring (or null); `checks` maps design id → `Check[]`; `lastUpdateMs` is the time the last recompute took.
+- `setPlot(lngLatRing)` drives the plot without mouse-drawing (either orientation).
+- `getView()` → `{ center: [lng, lat], zoom }`; `project([lng, lat])` → `[x, y]` CSS pixels relative to the `map` element.
+- Invalid plot (fails `validatePlot`), a plot touching more than one zone, or a plot outside the data area: a message in `plot-error` or `zone-warning` (the zone warning lists every zone code touched), and `getState().envelope === null`, `designs` empty. Never a crash.
+- The plot, road edge, road-width override, type and plan are encoded in the URL; opening that URL reproduces the same state.
