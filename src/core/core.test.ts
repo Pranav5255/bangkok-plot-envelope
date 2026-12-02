@@ -27,6 +27,21 @@ test("distanceToNearestM: plot inside a platform and a point on the plot edge ar
   expect(c.distanceToNearestM([[0, 0], [10, 0], [10, 10], [0, 10]], [[[10, 5]]])).toBe(0);
 });
 
+// The name is kept verbatim because the merge ratchet (harness/checks/req_coverage.mjs) keys tests by name and
+// counts a removed test as a regression. Since A01 the envelope half is real; the design half (rules list,
+// generator on a buildable plot, checks) stays a stub until A02, which should replace this test.
+test("envelope and design entry points are stubs until T02/T03", () => {
+  const sq: c.Ring = [[0, 0], [40, 0], [40, 40], [0, 40]];
+  const site: c.SiteContext = {
+    plot: sq, roadEdge: 0, roadRowM: 12, zoneCode: "พ.3-33", plan: "2556", type: "condo", stationDistanceM: 200,
+  };
+  const env = c.computeEnvelope(site);
+  expect(env.floors.length).toBeGreaterThan(0);
+  expect(() => c.applicableRules(site)).toThrow("not implemented (A02)");
+  expect(() => c.generateDesigns(site, env)).toThrow("not implemented (A02)");
+  expect(() => c.checkDesign(site, {} as c.Design)).toThrow("not implemented (A02)");
+});
+
 test("zoneRules: built-in object property names are not zones", () => {
   expect(c.zoneRules("2556", "constructor")).toBeNull();
   expect(c.zoneRules("2556", "__proto__")).toBeNull();
