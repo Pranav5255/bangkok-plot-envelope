@@ -15,6 +15,12 @@ export interface BuildingSize { storeys: number; heightM: number; floorAreaM2: n
 /** High-rise threshold: 23.00 m (Building Control Act s.4; MR33). */
 export const HIGH_RISE_M = 23;
 
+/**
+ * Top of the highest whole floor strictly below the 23 m high-rise line for a floor-to-floor height `f2fM`: 21 m at
+ * 3.0 m, 21.6 m at 3.6 m. The mid-height envelope class and the low-rise cap (`lowrise-height`) stop here.
+ */
+export const lowRiseTopM = (f2fM: number): number => Math.floor((HIGH_RISE_M - 1e-9) / f2fM) * f2fM;
+
 /** MR55 ข้อ 1: "large building" = total or any floor > 2,000 m², or height ≥ 15 m with area > 1,000 m². */
 export function isLargeBuilding(b: { heightM: number; floorAreaM2: number }): boolean {
   return b.floorAreaM2 > 2000 || (b.heightM >= 15 && b.floorAreaM2 > 1000);

@@ -40,6 +40,8 @@ Values are for zone พ.3 (2556 plan). Where a value depends on the site, the ex
 `highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`) to see how much floor area each one takes away (`gfaEffectM2`, in m²).
 FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16).
 
+Low-rise residential (`lowrise-height`, type `lowrise` only) stays below the 23 m high-rise line (MR33 ข้อ 1; Building Control Act s.4): its floors stop at the tallest whole floor below 23 m (21 m at 3.0 m floor-to-floor), and its floor area stays under 10,000 m², so none of the high-rise or extra-large rules (6 m all round, the frontage gate, FAR ≤ 10) applies. Each low-rise design gets a `lowrise-height` check. The rule can be switched off like the three above; a design at or above 23 m is then flagged, never passed (DECISIONS D-19).
+
 Input limits: a plot must have at least 3 distinct corners, must not cross itself, and must be at least 20 m² (`validatePlot`); anything else gets an empty envelope marked `input` and no design.
 No design floor plate is thinner than 3 m (2 × area ÷ perimeter, `MIN_PLATE_THICKNESS_M`), so a plot whose envelope is only a sliver gets no design.
 
