@@ -14,7 +14,7 @@ These are the only interfaces between the core, the data, the UI and the tests. 
 | `zones-draft.geojson` | Draft 4th-revision polygons for the same area | `code`, `zone`, `gis_far`, `gis_osr` |
 | `roads.geojson` | LineStrings for public roads | `name`, `name_th`, `class`, `row_m` (number or null), `row_source` ("bma" \| "osm_lanes" \| "class_default"), `osm_id` |
 | `platforms.geojson` | BTS/MRT platform polygons or points | `name`, `line` |
-| `buildings.geojson` (or `.pmtiles`) | Footprints | `height_m`, `height_source` ("recorded" \| "levels" \| "estimate"), `id` |
+| `buildings.geojson` (or `.pmtiles`) | Footprints | `height_m`, `height_source` ("recorded" \| "levels" \| "gob25d" \| "estimate"; precedence in that order, see DATA.md), `id`; optional `gob_m`, `gob_capped` |
 
 ## Core API (`src/core/index.ts`, pure TypeScript, no DOM)
 ```ts
