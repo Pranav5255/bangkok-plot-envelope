@@ -22,17 +22,37 @@ async function latestRelease() {
   return "2026-11-18.0";
 }
 
+// Globbing all ~512 building files over S3 was too slow (killed after 15 min on 2026-12-03), so use the
+// STAC item bboxes to pick only the parquet files that intersect the boxes.
+async function filesForBoxes(release) {
+  const col = await (await fetch(`https://stac.overturemaps.org/${release}/buildings/building/collection.json`, { signal: AbortSignal.timeout(60000) })).json();
+  const items = col.links.filter((l) => l.rel === "item").map((l) => l.href);
+  const hits = [];
+  for (let i = 0; i < items.length; i += 32) {
+    const batch = await Promise.all(items.slice(i, i + 32).map(async (u) => (await fetch(u, { signal: AbortSignal.timeout(60000) })).json()));
+    for (const it of batch) {
+      const [w, s, e, n] = it.bbox;
+      if (BOXES.some((b) => w <= b.east && e >= b.west && s <= b.north && n >= b.south)) hits.push(it.assets.aws.alternate?.s3?.href || it.assets.aws.href);
+    }
+  }
+  if (!hits.length) throw new Error("no Overture building files intersect the boxes");
+  return hits;
+}
+
 export async function bakeBuildings() {
   const release = process.env.OVERTURE_RELEASE || (await latestRelease());
   console.log(`buildings: Overture release ${release}`);
   const db = await DuckDBInstance.create(":memory:");
   const con = await db.connect();
   await con.run("INSTALL httpfs; LOAD httpfs; INSTALL spatial; LOAD spatial; SET s3_region='us-west-2';");
-  const src = `s3://overturemaps-us-west-2/release/${release}/theme=buildings/type=building/*`;
+  const files = await filesForBoxes(release);
+  console.log(`buildings: ${files.length} parquet file(s) intersect the boxes`);
+  const src = `s3://overturemaps-us-west-2/release/${release}/theme=buildings/type=building/`;
+  const fileList = files.map((f) => `'${f}'`).join(",");
   const where = BOXES.map((b) => `(bbox.xmin <= ${b.east} AND bbox.xmax >= ${b.west} AND bbox.ymin <= ${b.north} AND bbox.ymax >= ${b.south})`).join(" OR ");
   const sql = `SELECT id, height, num_floors, class, subtype, ST_AsGeoJSON(geometry) AS g,
       list_transform(sources, lambda s: s.dataset) AS datasets
-    FROM read_parquet('${src}', filename=false, hive_partitioning=1) WHERE ${where}`;
+    FROM read_parquet([${fileList}], filename=false, hive_partitioning=0) WHERE ${where}`;
   const t0 = Date.now();
   const reader = await con.runAndReadAll(sql);
   const rows = reader.getRowObjectsJS();
