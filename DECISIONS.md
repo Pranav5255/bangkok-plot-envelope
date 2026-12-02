@@ -136,3 +136,10 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Unchanged: condo and office results are byte-identical to before (rules, envelope, designs and checks on 5 plots × 6 road widths × 4 toggle sets). The condo size tier still applies only to `condo`; a low-rise has no size tier.
 - Rejected: an extra "low-rise" design archetype (the two existing ones fit under the cap), and dropping the second design (it still fits and gives a real choice between floor area and open ground).
 - Would change if: the product needs low-rise to mean a smaller class (for example ≤ 15 m to stay out of MR55 ข้อ 1's "large building" or ≤ 9 m for 2 m side setbacks); the cap value is one function, `lowRiseTopM` in `rules.ts`.
+
+## D-20: Rule toggles are a what-if view; a switched-off envelope is labelled not legal
+- The rules list has an "Apply" checkbox on the switchable envelope rules (`TOGGLEABLE_RULES` in core: `highrise-setback`, `height-plane`, `road-setback`, and `lowrise-height` from D-19; D-16). FAR, OSR and the other envelope rules show "always applied". Each envelope rule states its effect from `Rule.gfaEffectM2` ("Costs N m² of allowed GFA", or "Off: +N m² gained, no longer legal"); with no `gfaEffectM2` no number is shown.
+- The switched-off ids live in UI state (`disabledRules`) and go into the same context as the envelope, rules and designs. They reset when the plot is cleared and survive plot edits and road, type or plan changes.
+- A switched-off rule gets an "OFF, illustration only" badge, and the envelope stats add "Not legal: N rule(s) switched off", so that envelope is never read as the legal one.
+- Designs are still checked against every rule: `checkDesign` (core/checks.ts) reads `disabledRules` and grades the setback checks as a pass against the legal value, "flag" if it only meets the relaxed value (label states the legal value), or fail. It never gives a green pass to a design that breaks a switched-off rule. Designs are generated against the relaxed envelope, so with a rule off they can be flags.
+- Hover or focus on a rule row sets `highlightRule` and a row style only; the 3D highlight waits for R01.
