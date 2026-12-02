@@ -87,3 +87,8 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Where the city GIS `gis_far`/`gis_osr` differ from the gazette table (`zoneRules`), a box shows both and says the gazette (ราชกิจจานุเบกษา, G56 ข้อ 20) is used: the GIS attribute is a data-entry value, not law (D-5). It is hidden when they agree.
 - R25 toggles wait for a Lane A change: a `disabledRules` option on the context plus a per-rule GFA effect.
 - Lane A / data items found: (1) rule `eia` cites "MNRE notification ... ลำดับ 31", which fails R21's citation pattern (wording in `src/core/sources.ts`); (2) the R50 fixture พ.3-16 (OBJECTID 214) is outside the baked boxes and absent from `public/data/zones-2556.geojson`, so R50 needs a data task. Evidence: tasks/B04.testbug.md.
+
+## D-13: No coordinates in the address bar; share links carry an opaque token
+- The candidate decided this on 3 Dec 2026, after seeing raw lon/lat in the URL.
+- Chosen: the address bar stays clean while you edit. "Copy share link" builds a link whose state is a compact token in the URL fragment (`#s=…`), so it is never sent to the server and is not readable as coordinates.
+- Limit, stated plainly: the token hides the plot but does not encrypt it, so anyone can decode it. Fully private links would need short IDs stored on a server, which we did not build.
