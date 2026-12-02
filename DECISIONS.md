@@ -124,3 +124,10 @@ Only choices a reviewer would question. Each one has the reason, what was reject
   - Left as is: when only MR33 ข้อ 2's ≤ 30,000 m² tier passes, the 30,000 m² cap is still labelled `highrise-gate`, because that cap is the gate's own.
 - R14: MR55 ข้อ 41 (mr55.txt:361-370) has no house exemption. The code applies BKK ข้อ 50's exemption only through `isHouse`, which no designed building sets. Code and source agree, so only the `rules.ts` comment changed.
 - Skipped: nothing.
+
+## D-19: Rule toggles are a what-if view; a switched-off envelope is labelled not legal
+- The rules list has an "Apply" checkbox on the three switchable envelope rules (`highrise-setback`, `height-plane`, `road-setback`, D-16). FAR, OSR and the other envelope rules show "always applied". Each envelope rule states its effect from `Rule.gfaEffectM2` ("Costs N m² of allowed GFA", or "Off: +N m² gained, no longer legal"); with no `gfaEffectM2` no number is shown.
+- The switched-off ids live in UI state (`disabledRules`) and go into the same context as the envelope, rules and designs. They reset when the plot is cleared and survive plot edits and road, type or plan changes.
+- A switched-off rule gets an "OFF, illustration only" badge, and the envelope stats add "Not legal: N rule(s) switched off", so that envelope is never read as the legal one.
+- Designs are still checked against every rule: `checkDesign` (core/checks.ts) reads `disabledRules` and grades the setback checks as a pass against the legal value, "flag" if it only meets the relaxed value (label states the legal value), or fail. It never gives a green pass to a design that breaks a switched-off rule. Designs are generated against the relaxed envelope, so with a rule off they can be flags.
+- Hover or focus on a rule row sets `highlightRule` and a row style only; the 3D highlight waits for R01.

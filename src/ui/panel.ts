@@ -23,6 +23,8 @@ export interface PanelView {
   envelope: Envelope | null;
   rules: Rule[];
   rulesNote: string | null;
+  disabledRules: string[];
+  highlightRule: string | null;
   gis: { far: number; osr: number } | null; // raw GIS attributes of the plot's zone (D-5)
   envelopeNote: string | null;
   buildings: BuildingsView;
@@ -60,6 +62,8 @@ export interface PanelHandlers {
   onEdge: (edge: number) => void;
   onWidth: (rowM: number | null) => void;
   onPreset: (preset: Preset) => void;
+  onRuleToggle: (id: string, enabled: boolean) => void;
+  onRuleHover: (id: string | null) => void;
 }
 
 /** "ถนนสุขุมวิท (Sukhumvit Road)"; falls back to the BMA name, then the OSM class. */
@@ -113,7 +117,7 @@ export class Panel {
   private planSel: HTMLSelectElement;
   private banner: HTMLElement;
   private envelope: HTMLElement;
-  private rulesSec = new RulesSection();
+  private rulesSec: RulesSection;
   private roadName: HTMLElement;
   private roadWidth: HTMLElement;
   private roadSource: HTMLElement;
@@ -129,6 +133,7 @@ export class Panel {
   private shownOverride: number | null = null;
 
   constructor(root: HTMLElement, handlers: PanelHandlers, presets: Preset[]) {
+    this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
     this.drawBtn.addEventListener("click", handlers.onDraw);
     this.status = h("p", { class: "status", role: "status", hidden: "" });
@@ -381,6 +386,8 @@ export class Panel {
     }
     const row = (k: string, val: string) => h("div", { class: "kv" }, h("span", { class: "k" }, k), h("span", { class: "v" }, val));
     el.append(
+      ...(v.disabledRules.length > 0 ? [h("p", { class: "alert-off", "data-testid": "not-legal" },
+        `Not legal: ${v.disabledRules.length} rule(s) switched off`)] : []),
       row("Max floor area (GFA)", `${fmt0.format(e.maxGfaM2)} m²`),
       row("Geometric envelope", `${fmt0.format(e.geomGfaM2)} m²`),
       row("Max height", `${fmtM.format(e.maxHeightM)} m`),

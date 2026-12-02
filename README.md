@@ -61,3 +61,5 @@ See DECISIONS.md.
 ## Limits
 
 To be written.
+
+Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback) has an "Apply" checkbox in the rules list, a what-if view that shows what the rule costs in GFA and is labelled "not legal" while off.
