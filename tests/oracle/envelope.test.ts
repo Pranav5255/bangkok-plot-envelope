@@ -23,10 +23,13 @@ describe("setback footprint (per-edge strip, concave-safe)", () => {
   test("[R22] L-shape, 3 m all round → 756 m2; road edge 6 m → 654 m2", async () => {
     const c = await core();
     // Inset L: [3,37]×[3,17] = 34 × 14 = 476, plus [3,17]×[17,37] = 14 × 20 = 280 → 756.
-    // Near the reflex vertex (20,20) every point with x ≤ 17 or y ≤ 17 is ≥ 3 m from it, so no rounding is lost.
-    expect(multiArea(c.setbackFootprint(L, [3, 3, 3, 3, 3, 3]))).toBeCloseTo(756, 3);
+    // CORRECTED (tests-05, planner; caught by AUDIT-4's grid check): a setback is a distance from the boundary, so at the
+    // reflex vertex (20,20) the points of the square [17,20]² that lie ≥ 3 m from (20,20) are ALSO allowed. That sliver is
+    // 3² − π·3²/4 = 1.931 m² → 756 + 1.931 = 757.931 (a grid count at 5 cm gives 757.94). Precision 1: the arc is polygonised.
+    expect(multiArea(c.setbackFootprint(L, [3, 3, 3, 3, 3, 3]))).toBeCloseTo(757.931, 1);
     // Edge 0 at 6 m: [3,37]×[6,17] = 34 × 11 = 374, plus 280 → 654.
-    expect(multiArea(c.setbackFootprint(L, [6, 3, 3, 3, 3, 3]))).toBeCloseTo(654, 3);
+    // Edge 0 at 6 m does not touch the reflex corner sliver (it is the 3 m edges 2 and 3 that meet there) → 654 + 1.931 = 655.931.
+    expect(multiArea(c.setbackFootprint(L, [6, 3, 3, 3, 3, 3]))).toBeCloseTo(655.931, 1);
   });
 
   test("[R22] triangle: uniform 2 m → 384 m2; road edge 5 m, others 2 m → 315.375 m2", async () => {
@@ -65,11 +68,13 @@ describe("setback footprint (per-edge strip, concave-safe)", () => {
     // L on a 12 m road: frontage 40 ≥ 12 and ROW 12 ≥ 10 → high-rise allowed (mr33.txt:63-64) → 6 m on every edge (mr33.txt:76-77);
     // road setback 12/10 = 1.2 < 6. Inset: [6,34]×[6,14] = 28 × 8 = 224, plus [6,14]×[14,34] = 8 × 20 = 160 → 384.
     const env = c.computeEnvelope(ctx({ plot: L, roadRowM: 12 }));
-    expect(multiArea(env.footprint)).toBeCloseTo(384, 1);
-    expect(floor(env, 1)?.area).toBeCloseTo(384, 1);
+    // CORRECTED (tests-05): the reflex-corner sliver at 6 m is 6² − π·6²/4 = 7.726 m² → 384 + 7.726 = 391.726.
+    expect(multiArea(env.footprint)).toBeCloseTo(391.726, 0);
+    expect(floor(env, 1)?.area).toBeCloseTo(391.726, 0);
     // Level 12 top = 36 m: height plane needs d ≥ 36/2 − 12 = 6 → still 384. Level 13 top 39: d ≥ 7.5 → 28 × 6.5 + 160 = 342.
-    expect(floor(env, 12)?.area).toBeCloseTo(384, 1);
-    expect(floor(env, 13)?.area).toBeCloseTo(342, 1);
+    // + the 7.726 m² reflex-corner sliver (the height plane cuts the road side, far from the corner at (20,20)).
+    expect(floor(env, 12)?.area).toBeCloseTo(391.726, 0);
+    expect(floor(env, 13)?.area).toBeCloseTo(349.726, 0);
   });
 });
 
