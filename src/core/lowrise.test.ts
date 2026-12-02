@@ -78,6 +78,13 @@ describe("low-rise residential stays below 23 m", () => {
     const env = c.computeEnvelope(ctx);
     const ds = c.generateDesigns(ctx, env);
     expect(ds).toEqual([]);
-    expect(env.binding.length).toBeGreaterThan(0);
+    expect(env.binding).toContain("side-setback");
+    // Only the ≤ 9 m class fits (2 m sides), so the floors stop at 9 m by that class, not by the low-rise cap.
+    expect(env.maxHeightM).toBeLessThanOrEqual(9);
+    expect(env.binding).not.toContain("lowrise-height");
+    // Narrower still, there is no footprint at all, and the setback that empties it is named.
+    const none = c.computeEnvelope(site({ plot: [[0, 0], [3.5, 0], [3.5, 60], [0, 60]] }));
+    expect(none.floors).toEqual([]);
+    expect(none.binding).toContain("side-setback");
   });
 });

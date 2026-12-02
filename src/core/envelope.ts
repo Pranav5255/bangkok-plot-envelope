@@ -260,7 +260,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const binding = new Set(limits.filter((l) => l.value <= maxGfaM2 + 1e-6).map((l) => l.id));
   if (!highAllowed) binding.add("highrise-gate"); // the gate capped the height even if the GFA cap does not bind
   if (planeCut && maxGfaM2 >= geomGfaM2 - 1e-6) binding.add("height-plane");
-  if (lowRiseCap && heightCut) binding.add("lowrise-height"); // the low-rise cap stopped the floors below 23 m
+  // The low-rise cap stopped the floors below 23 m (not the ≤ 9 m class, whose 2 m sides end it at 9 m).
+  if (lowRiseCap && heightCut && chosen.kind === "mid") binding.add("lowrise-height");
 
   const top = floors[floors.length - 1];
   return {
