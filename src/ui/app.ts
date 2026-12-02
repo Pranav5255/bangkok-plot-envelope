@@ -158,8 +158,10 @@ export function boot() {
   /** Hides the buildings standing on the current plot. Run when a plot is set or a drag ends, never per frame. */
   function updateHidden() {
     if (!s.buildings) return;
+    const t0 = performance.now();
     s.hiddenIds = s.invalidReason ? [] : buildingsOnPlot(s.buildings.index, s.plot);
     buildingLayer?.hide(s.hiddenIds);
+    performance.measure("buildings:hide", { start: t0 }); // timing only, read by perf checks
   }
 
   /** Writes the shareable state with replaceState (never a history entry, never a reload). */
@@ -344,6 +346,7 @@ export function boot() {
   }, PRESETS);
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
+  map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
   let drawer: PlotDrawer | null = null;
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
@@ -382,6 +385,7 @@ export function boot() {
       s.buildings = set;
       buildingLayer = new BuildingLayer(map);
       buildingLayer.setData(set);
+      map.once("idle", () => performance.mark("buildings:rendered"));
       updateHidden();
       render();
     },
