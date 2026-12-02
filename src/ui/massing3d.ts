@@ -1,0 +1,286 @@
+// The allowed envelope and the selected design in 3D: one three.js custom layer inside the MapLibre map (D-19).
+// fill-extrusion stays for the context buildings only: it cannot draw a translucent solid without its inner faces
+// stacking up, and two extrusions with coplanar faces z-fight (brief/research/stack.md, renderer split).
+//
+// Geometry is built in local metres around the plot centroid (x = east, y = north, z = up), the core's own frame,
+// and only when the envelope or the design changes. Each frame only sets the camera matrix and draws.
+import ClipperLib, { type Paths } from "clipper-lib";
+import { MercatorCoordinate, type CustomLayerInterface, type CustomRenderMethodInput, type Map as MlMap } from "maplibre-gl";
+import * as THREE from "three";
+import type { LngLat } from "./data";
+
+type Pt = [number, number];
+type Ring = Pt[];
+type MultiRing = Ring[];
+
+/** One level as the core gives it: bottom z, top z, polygon in local metres. */
+export interface Slab { z: number; top: number; polygon: MultiRing }
+/** Consecutive levels with the same footprint, merged into one prism. */
+export interface Band { z0: number; z1: number; polygon: MultiRing }
+
+export const ENVELOPE_COLOUR = 0x7b4fc9; // violet, as before (D-17)
+export const DESIGN_COLOUR = 0xd9480f; // burnt orange, as before (D-17)
+const ENVELOPE_OPACITY = 0.28;
+const ENVELOPE_EDGE = 0x4b2a8f;
+const DESIGN_LINE = 0xa33a0c; // a little darker than the lit walls: floors read up close, no hatching from afar
+/** The design is drawn this far inside its real outline, and its roof this far down, so no design face can lie in an envelope face. */
+export const DESIGN_INSET_M = 0.25;
+const DESIGN_ROOF_DROP_M = 0.1;
+
+const SCALE = 1e4; // clipper works on integers: 0.1 mm
+const toPath = (r: Ring) => r.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
+const fromPaths = (ps: Paths): Ring[] => ps.map((p) => p.map((q) => [q.X / SCALE, q.Y / SCALE] as Pt));
+
+function signedArea(r: Ring): number {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a / 2;
+}
+const ccw = (r: Ring): Ring => (signedArea(r) < 0 ? [...r].reverse() : r);
+
+function pointInRing(p: Pt, r: Ring): boolean {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function samePolygon(a: MultiRing, b: MultiRing, tol = 1e-3): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].length !== b[i].length) return false;
+    for (let k = 0; k < a[i].length; k++) {
+      if (Math.abs(a[i][k][0] - b[i][k][0]) > tol || Math.abs(a[i][k][1] - b[i][k][1]) > tol) return false;
+    }
+  }
+  return true;
+}
+
+/** Merges consecutive, touching levels with the same polygon into one band. Rings with < 3 points are dropped. */
+export function mergeBands(slabs: Slab[]): Band[] {
+  const out: Band[] = [];
+  for (const s of slabs) {
+    const poly = s.polygon.filter((r) => r.length >= 3 && Math.abs(signedArea(r)) > 1e-6).map(ccw);
+    if (!poly.length || !(s.top > s.z)) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.z1 - s.z) < 1e-6 && samePolygon(last.polygon, poly)) last.z1 = s.top;
+    else out.push({ z0: s.z, z1: s.top, polygon: poly });
+  }
+  return out;
+}
+
+/** a − b as outer rings (CCW) each with its holes (CW). */
+function difference(a: MultiRing, b: MultiRing | null): { outer: Ring; holes: Ring[] }[] {
+  let rings: Ring[];
+  if (!b || !b.length) rings = a;
+  else {
+    const c = new ClipperLib.Clipper();
+    c.AddPaths(a.map(toPath), ClipperLib.PolyType.ptSubject, true);
+    c.AddPaths(b.map(toPath), ClipperLib.PolyType.ptClip, true);
+    const sol: Paths = [];
+    c.Execute(ClipperLib.ClipType.ctDifference, sol, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+    rings = fromPaths(sol).filter((r) => r.length >= 3 && Math.abs(signedArea(r)) > 0.01);
+  }
+  const outers = rings.filter((r) => signedArea(r) > 0).map((r) => ({ outer: r, holes: [] as Ring[], area: signedArea(r) }));
+  for (const h of rings.filter((r) => signedArea(r) < 0)) {
+    const host = outers.filter((o) => pointInRing(h[0], o.outer)).sort((x, y) => x.area - y.area)[0];
+    host?.holes.push(h);
+  }
+  return outers;
+}
+
+/** Inset (negative delta) or grow a polygon by delta metres, mitred corners. Empty if nothing is left. */
+export function offsetPolygon(poly: MultiRing, delta: number): MultiRing {
+  const co = new ClipperLib.ClipperOffset(4, 0.25 * SCALE * 1e-3);
+  co.AddPaths(poly.map(toPath), ClipperLib.JoinType.jtMiter, ClipperLib.EndType.etClosedPolygon);
+  const sol: Paths = [];
+  co.Execute(sol, delta * SCALE);
+  return fromPaths(sol).filter((r) => r.length >= 3 && signedArea(r) > 0.01);
+}
+
+// Fixed light for baked shading (no scene lights, so nothing depends on the map's matrices): from the south-west, high.
+const LIGHT = new THREE.Vector3(-0.45, -0.6, 0.66).normalize();
+function shade(nx: number, ny: number, nz: number): number {
+  return 0.62 + 0.38 * Math.max(0, nx * LIGHT.x + ny * LIGHT.y + nz * LIGHT.z);
+}
+
+/**
+ * One closed solid for a stack of bands, with no inner faces: walls per band, the full floor under the lowest
+ * band, and at each step only the part of a band's roof that the band above does not cover (and the part of a
+ * band's underside that hangs over the band below). Non-indexed, with baked per-vertex shading.
+ */
+export function solidGeometry(bands: Band[], colour: number): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [];
+  const base = new THREE.Color(colour);
+  const tri = (a: number[], b: number[], c: number[]) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    const k = shade(nx, ny, nz);
+    pos.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) col.push(base.r * k, base.g * k, base.b * k);
+  };
+  const cap = (parts: { outer: Ring; holes: Ring[] }[], z: number, up: boolean) => {
+    for (const { outer, holes } of parts) {
+      const contour = outer.map(([x, y]) => new THREE.Vector2(x, y));
+      const hs = holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
+      const all = [...contour, ...hs.flat()];
+      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, hs)) {
+        const A = [all[i].x, all[i].y, z], B = [all[j].x, all[j].y, z], C = [all[k].x, all[k].y, z];
+        // triangulateShape keeps the contour's winding (CCW from above = facing up).
+        if (up) tri(A, B, C); else tri(A, C, B);
+      }
+    }
+  };
+  bands.forEach((b, i) => {
+    const below = i > 0 && Math.abs(bands[i - 1].z1 - b.z0) < 1e-6 ? bands[i - 1] : null;
+    const above = i < bands.length - 1 && Math.abs(bands[i + 1].z0 - b.z1) < 1e-6 ? bands[i + 1] : null;
+    for (const r of b.polygon) {
+      for (let k = 0; k < r.length; k++) {
+        const p = r[k], q = r[(k + 1) % r.length];
+        // CCW ring: outward normal is to the right of p→q, so p0,q0,q1 faces out.
+        tri([p[0], p[1], b.z0], [q[0], q[1], b.z0], [q[0], q[1], b.z1]);
+        tri([p[0], p[1], b.z0], [q[0], q[1], b.z1], [p[0], p[1], b.z1]);
+      }
+    }
+    cap(difference(b.polygon, above?.polygon ?? null), b.z1, true);
+    cap(difference(b.polygon, below?.polygon ?? null), b.z0, false);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Thin lines round the design at every floor level between its bottom and its roof. */
+function floorLines(slabs: { z: number; polygon: MultiRing }[], bottom: number, roof: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  for (const s of slabs) {
+    if (s.z <= bottom + 1e-6 || s.z >= roof - 1e-6) continue;
+    for (const r of s.polygon) {
+      for (let k = 0; k < r.length; k++) {
+        const p = r[k], q = r[(k + 1) % r.length];
+        pos.push(p[0], p[1], s.z, q[0], q[1], s.z);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  return g;
+}
+
+const key = (o: unknown) => JSON.stringify(o);
+
+/**
+ * The custom layer. Draw order inside it: the opaque design (writes depth, pushed back slightly with polygonOffset
+ * so its floor lines sit on top), its floor lines, then the translucent envelope (depthWrite off, depth test on,
+ * pulled forward with polygonOffset), then the envelope's edges. MapLibre's context buildings share the depth
+ * buffer ("3d" rendering mode), so they hide what stands behind them and nothing on the plot is drawn through.
+ */
+export class MassingLayer implements CustomLayerInterface {
+  readonly id = "massing";
+  readonly type = "custom" as const;
+  readonly renderingMode = "3d" as const;
+
+  private map: MlMap;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  /** Local metres (y north) → MapLibre's mercator frame (y south). three flips the winding for the mirrored group. */
+  private readonly root = new THREE.Group();
+  private readonly envelopeGroup = new THREE.Group();
+  private readonly designGroup = new THREE.Group();
+  private origin: LngLat | null = null;
+  private envelopeKey = "";
+  private designKey = "";
+  private readonly m = new THREE.Matrix4();
+  private readonly local = new THREE.Matrix4();
+
+  private readonly envelopeMat = new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, opacity: ENVELOPE_OPACITY, depthWrite: false, side: THREE.FrontSide,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+  });
+  private readonly envelopeEdgeMat = new THREE.LineBasicMaterial({ color: ENVELOPE_EDGE, transparent: true, opacity: 0.6, depthWrite: false });
+  private readonly designMat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+  });
+  private readonly designLineMat = new THREE.LineBasicMaterial({ color: DESIGN_LINE });
+
+  constructor(map: MlMap) {
+    this.map = map;
+    this.root.scale.set(1, -1, 1);
+    this.root.add(this.designGroup, this.envelopeGroup);
+    this.scene.add(this.root);
+    this.scene.matrixWorldAutoUpdate = true;
+  }
+
+  onAdd(map: MlMap, gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    this.map = map;
+    this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl as WebGL2RenderingContext, antialias: true });
+    this.renderer.autoClear = false;
+  }
+
+  onRemove() {
+    this.renderer = null; // the GL context belongs to MapLibre; geometries are kept for a re-add after a style swap
+  }
+
+  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
+    if (!this.renderer || !this.origin || (!this.envelopeGroup.children.length && !this.designGroup.children.length)) return;
+    const mc = MercatorCoordinate.fromLngLat(this.origin, 0);
+    const s = mc.meterInMercatorCoordinateUnits();
+    this.local.makeTranslation(mc.x, mc.y, mc.z).multiply(this.m.makeScale(s, s, s));
+    this.camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]).multiply(this.local);
+    this.renderer.resetState();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private clear(group: THREE.Group) {
+    for (const c of [...group.children]) {
+      group.remove(c);
+      (c as THREE.Mesh | THREE.LineSegments).geometry.dispose();
+    }
+  }
+
+  /** Envelope levels in local metres around `origin` (the plot centroid). Rebuilt only when they change. */
+  setEnvelope(origin: LngLat | null, slabs: Slab[]) {
+    const k = key([origin, slabs]);
+    if (k === this.envelopeKey) return;
+    this.envelopeKey = k;
+    if (origin) this.origin = origin;
+    this.clear(this.envelopeGroup);
+    const bands = mergeBands(slabs);
+    if (bands.length) {
+      const g = solidGeometry(bands, ENVELOPE_COLOUR);
+      const mesh = new THREE.Mesh(g, this.envelopeMat);
+      mesh.renderOrder = 2;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), this.envelopeEdgeMat);
+      edges.renderOrder = 3;
+      this.envelopeGroup.add(mesh, edges);
+    }
+    this.map.triggerRepaint();
+  }
+
+  /** The selected design's floors in local metres around `origin`, or [] to clear. Rebuilt only when they change. */
+  setDesign(origin: LngLat | null, slabs: Slab[]) {
+    const k = key([origin, slabs]);
+    if (k === this.designKey) return;
+    this.designKey = k;
+    if (origin) this.origin = origin;
+    this.clear(this.designGroup);
+    // Inset every floor and drop the roof a little, so no design face coincides with an envelope face.
+    const inset = slabs.map((s) => ({ z: s.z, top: s.top, polygon: offsetPolygon(s.polygon, -DESIGN_INSET_M) }));
+    const bands = mergeBands(inset);
+    if (bands.length) {
+      const roof = bands[bands.length - 1];
+      roof.z1 = Math.max(roof.z0 + 0.01, roof.z1 - DESIGN_ROOF_DROP_M);
+      const mesh = new THREE.Mesh(solidGeometry(bands, DESIGN_COLOUR), this.designMat);
+      mesh.renderOrder = 0;
+      const lines = new THREE.LineSegments(floorLines(inset, bands[0].z0, roof.z1), this.designLineMat);
+      lines.renderOrder = 1;
+      this.designGroup.add(mesh, lines);
+    }
+    this.map.triggerRepaint();
+  }
+}

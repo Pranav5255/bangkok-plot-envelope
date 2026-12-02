@@ -10,8 +10,11 @@ export const BUILDINGS_CREDIT = "© OpenStreetMap contributors, Overture Maps Fo
 
 const COLOUR: ExpressionSpecification = ["match", ["get", "height_source"], "estimate", ESTIMATED_COLOUR, MEASURED_COLOUR];
 
-/** Our layers the buildings must sit under, bottom first. */
-const ABOVE = ["roads", "road-frontage", "plot-frontage-edge", "plot-fill", "plot-line", "plot-vertex", "envelope", "design"];
+/**
+ * Our layers the buildings must sit under, bottom first. The flat layers (roads, frontage, plot fill and outline)
+ * go under the buildings: they do not use the depth buffer, so drawn later they would show through every building.
+ */
+const ABOVE = ["massing", "plot-vertex"];
 
 export class BuildingLayer {
   private data: BuildingSet | null = null;
