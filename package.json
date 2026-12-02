@@ -7,9 +7,12 @@
     "build": "tsc --noEmit && vite build && node scripts/version.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:req": "mkdir -p test-results && (vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/oracle.xml; a=$?; playwright test -c playwright.req.config.ts; b=$?; exit $((a|b)))"
+    "test:req": "mkdir -p test-results && (vitest run --reporter=default --reporter=junit --outputFile.junit=test-results/oracle.xml; a=$?; playwright test -c playwright.req.config.ts; b=$?; exit $((a|b)))",
+    "bake": "node scripts/bake/index.mjs",
+    "bake:check": "node scripts/bake/check.mjs"
   },
   "devDependencies": {
+    "@duckdb/node-api": "^2.0.1-r.1",
     "@playwright/test": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
