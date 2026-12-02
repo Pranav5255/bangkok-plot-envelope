@@ -1,4 +1,4 @@
-// Shareable URL state (R33). The query is untrusted input: each value is checked on its own and dropped if bad.
+// Shareable URL state (R33, D-15). The query is untrusted input: each value is checked on its own and dropped if bad.
 import type { BuildingType, Plan } from "../core";
 import type { LngLat } from "./data";
 
