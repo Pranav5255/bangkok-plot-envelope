@@ -149,6 +149,9 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * Unknown zone: returns an empty envelope with binding ["zone"] instead of throwing, so the UI can show a message.
  * ctx.disabledRules switches off the rules in TOGGLEABLE_RULES (see there); with none of them off the result is
  * the same as with no disabledRules at all.
+ * Corner plots (ctx.extraRoads, DECISIONS D-22): every road edge (roadEdges) takes its own ข้อ 41 setback and its own
+ * ข้อ 44 plane from its own ROW, exactly as the main road; a switched-off road-setback or height-plane covers them
+ * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope.
  */
 export function computeEnvelope(ctx: SiteContext): Envelope {
   const rules = zoneRules(ctx.plan, ctx.zoneCode);
@@ -247,6 +250,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     }
     return limits;
   };
+  // Main road only: a corner plot's extra roads only lower the plane, so this is still an upper bound (PlaneOff).
   const planeOffTop = () => {
     const a = plot[ctx.roadEdge], b = plot[(ctx.roadEdge + 1) % n];
     return 2 * (W + Math.max(...plot.map((p) => pointSegDist(p, a, b))));
