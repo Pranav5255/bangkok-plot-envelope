@@ -14,6 +14,7 @@ import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
 import { BINDING, Panel, YieldPanel, roadLabel, type BuildingsView, type RoadView } from "./panel";
 import { PRESETS } from "./presets";
+import { measureOrbit, type OrbitOptions } from "./perf";
 import { Report, type ReportView } from "./report";
 import { centroid, lookupSite, type SiteResult } from "./site";
 import { decode, encode } from "./urlstate";
@@ -558,6 +559,8 @@ export function boot() {
       const p = map.project(ll);
       return [p.x, p.y] as [number, number];
     },
+    /** Orbits the camera and returns frame-time stats in ms (R34, D-25). Optional: not part of the core contract. */
+    measureOrbit: (opts?: OrbitOptions) => measureOrbit(map, opts),
   };
   (window as unknown as { __app: typeof app }).__app = app;
   render();
