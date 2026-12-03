@@ -139,7 +139,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   html, body { height: auto; overflow: visible; background: #fff; }
   .layout, .panel, .map, #app, [data-testid="map"], .maplibregl-map, .maplibregl-canvas-container,
   [data-testid="draw-plot"], [data-testid="type-select"], [data-testid="plan-select"], [data-testid="road-width-input"], [data-testid="road-edge-select"],
-  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"] { display: none !important; }
+  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"], [data-testid^="blank-wall-"] { display: none !important; }
   .report { display: block; font-size: 8.5pt; line-height: 1.25; color: #000; }
   .report h1 { font-size: 13pt; margin: 0 0 4pt; }
   .report h2 { font-size: 9pt; margin: 0 0 2pt; color: #000; }

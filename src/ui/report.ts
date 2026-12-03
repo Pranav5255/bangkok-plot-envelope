@@ -61,7 +61,7 @@ export class Report {
         h("p", {}, `Road: ${v.roadName ?? "none found"} · ${rowTxt} · building type: ${v.type}`,
           // D-A10: on the same line, so the one-page layout does not grow.
           ...(v.blankEdges.length ? [" · ", h("span", { "data-testid": "report-blank-walls" },
-            `blank side walls (no windows): edge ${v.blankEdges.map((e) => e + 1).join(", ")}`)] : []))));
+            `blank side walls (no windows): ${v.blankEdges.length === 1 ? "edge" : "edges"} ${v.blankEdges.map((e) => e + 1).join(", ")}`)] : []))));
     root.append(top);
     if (v.envelope) {
       root.append(h("div", { class: "rblock", "data-testid": "report-envelope" }, h("h2", {}, "Allowed envelope"),
