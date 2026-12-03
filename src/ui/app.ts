@@ -195,6 +195,7 @@ export function boot() {
     highlightRule: s.highlightRule,
     gis: s.site?.kind === "one" ? gisValues(s.plan, s.site.code) : null,
     envelopeNote: s.envelopeNote,
+    designs: s.designs, checks: s.checks, designsNote: s.designsNote,
     buildings: buildingsView(),
   }); designsPanel.render(designsView());
     yieldPanel.render({ ...s.assumptions, designs: s.designs.map((d) => ({ id: d.id, name: d.name, nsaM2: d.nsaM2, units: d.units })) });
