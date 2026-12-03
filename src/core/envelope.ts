@@ -172,7 +172,8 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * the same as with no disabledRules at all.
  * Corner plots (ctx.extraRoads, DECISIONS D-A07): every road edge (roadEdges) takes its own ข้อ 41 setback and its own
  * ข้อ 44 plane from its own ROW, exactly as the main road; a switched-off road-setback or height-plane covers them
- * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope. * Blank side walls (ctx.blankWallEdges, DECISIONS D-A10): in the mid and low classes a blank edge takes 2 m / 1 m
+ * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope.
+ * Blank side walls (ctx.blankWallEdges, DECISIONS D-A10): in the mid and low classes a blank edge takes 2 m / 1 m
  * (blankSideSetbackM) instead of 3 m / 2 m, and a ≤ 15 m class (1 m on blank edges) is tried between them. The
  * high class keeps 6 m on every side. No blank edge = the envelope as before.
  */
