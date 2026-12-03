@@ -7,7 +7,7 @@
 //   BKK  = ข้อบัญญัติกรุงเทพมหานคร เรื่อง ควบคุมอาคาร พ.ศ. 2544  https://download.asa.or.th/03media/04law/cba/bb/bb44-03.pdf
 //   G56  = กฎกระทรวงให้ใช้บังคับผังเมืองรวมกรุงเทพมหานคร พ.ศ. 2556  https://download.asa.or.th/03media/04law/cpa/mr56-bma.pdf
 
-import type { BuildingType, Plan, ZoneRules } from "./types";
+import type { BuildingType, LinkStatus, Plan, SiteContext, ZoneRules } from "./types";
 import { zoneCategory } from "./zones";
 
 export interface BuildingSize { storeys: number; heightM: number; floorAreaM2: number; isHouse: boolean }
@@ -71,20 +71,49 @@ export function sideSetbackM(heightM: number): number {
 
 /**
  * MR33 ข้อ 2 (mr33.txt:62-69): land for a high-rise / extra-large building needs one side ≥ 12.00 m on a public road
- * with ROW ≥ 10.00 m (GFA ≤ 30,000 m²) or ≥ 18.00 m (GFA > 30,000 m²).
+ * with ROW ≥ 10.00 m (GFA ≤ 30,000 m²) or ≥ 18.00 m (GFA > 30,000 m²), and that road must run on at that width until it
+ * joins another public road of that width (¶1/¶2, DECISIONS D-B14). `link` is the road-link result for the tier this
+ * GFA needs (frontageLinkAt): "not-connected" fails the gate; "unknown" leaves it allowed with `unverified: true` (the
+ * checklist shows a flag); omitted = the link is not checked, as before D-B14.
  */
-export function highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number }): { allowed: boolean; reason: string } {
+export function highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number; link?: LinkStatus | null }): { allowed: boolean; reason: string; unverified?: boolean } {
   const needRow = a.gfaM2 > 30_000 ? 18 : 10;
   const tier = a.gfaM2 > 30_000 ? "over 30,000 m²" : "up to 30,000 m²";
   const okFront = a.frontageM >= 12;
   const okRow = a.rowM >= needRow;
-  if (okFront && okRow) {
-    return { allowed: true, reason: `Road frontage ${fmt(a.frontageM)} m ≥ 12 m on a ${fmt(a.rowM)} m road (≥ ${needRow} m for ${tier}), MR33 ข้อ 2.` };
+  const link = a.link ?? null;
+  const okLink = link?.status !== "not-connected";
+  if (okFront && okRow && okLink) {
+    const base = `Road frontage ${fmt(a.frontageM)} m ≥ 12 m on a ${fmt(a.rowM)} m road (≥ ${needRow} m for ${tier})`;
+    if (!link) return { allowed: true, reason: `${base}, MR33 ข้อ 2.` };
+    if (link.status === "connected") {
+      const via = link.via ? `joins ${link.via.name}, ROW ${fmt(link.via.rowM)} m` : link.reason;
+      return { allowed: true, reason: `${base}; the road ${via} (MR33 ข้อ 2).` };
+    }
+    return {
+      allowed: true, unverified: true,
+      reason: `${base}; not verified that it runs on at ≥ ${needRow} m to another public road ≥ ${needRow} m: ${link.reason} (MR33 ข้อ 2).`,
+    };
   }
   const why: string[] = [];
   if (!okFront) why.push(`road frontage ${fmt(a.frontageM)} m is under 12 m`);
   if (!okRow) why.push(`the road's right-of-way ${fmt(a.rowM)} m is under ${needRow} m (required for ${tier})`);
+  if (!okLink) why.push(`the road does not run on at ≥ ${needRow} m to another public road ≥ ${needRow} m: ${link!.reason}`);
   return { allowed: false, reason: `High-rise not allowed: ${why.join(" and ")} (MR33 ข้อ 2).` };
+}
+
+const LINK_STATUSES = new Set(["connected", "not-connected", "unknown"]);
+const validLink = (l: unknown): l is LinkStatus =>
+  !!l && typeof l === "object" && LINK_STATUSES.has((l as LinkStatus).status) && typeof (l as LinkStatus).reason === "string";
+
+/**
+ * The road-link result (SiteContext.frontageLink, DECISIONS D-B14) for the ROW tier `needRow` (10 or 18 m), or null
+ * when it is omitted or malformed (then the gate does not check the link, exactly as before).
+ */
+export function frontageLinkAt(link: SiteContext["frontageLink"] | undefined, needRow: number): LinkStatus | null {
+  if (!link || typeof link !== "object") return null;
+  const l = needRow >= 18 ? link.row18 : link.row10;
+  return validLink(l) ? l : null;
 }
 
 /**

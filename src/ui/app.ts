@@ -1,7 +1,7 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
   listRules, ruleOffEffects, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
-  type BuildingType, type Check, type Design, type Envelope, type Plan, type Ring, type Rule, type SiteContext,
+  type BuildingType, type Check, type Design, type Envelope, type LinkStatus, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
 import {
@@ -10,6 +10,7 @@ import {
 } from "./data";
 import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
+import { prepareRoadGraph, roadLink } from "./roadlink";
 import { OffEffectsScheduler, withEffects } from "./offeffects";
 import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
@@ -271,6 +272,18 @@ export function boot() {
     return s.rowOverrideM ?? baseRow;
   }
 
+  /**
+   * MR33 ข้อ 2 road link at both ROW tiers (D-B14): does the frontage road run on to another public road ≥ 10 m /
+   * ≥ 18 m? A typed width replaces the frontage way's own. With no mapped road along the edge (width typed) it cannot
+   * be checked: "unknown", so the gate shows a flag instead of a silent pass.
+   */
+  function frontageLink(): SiteContext["frontageLink"] {
+    const tier = (min: number): LinkStatus => s.road && s.roads
+      ? roadLink(s.road, s.roads.roads, min, s.rowOverrideM, s.roads.boxes)
+      : { status: "unknown", reason: `no mapped public road runs along this edge, so whether it joins another public road ≥ ${min} m was not checked` };
+    return { row10: tier(10), row18: tier(18) };
+  }
+
   function stationDistance(plot: Ring, origin: LngLat): number | null {
     if (!s.platforms) return null;
     let best: { name: string; distanceM: number } | null = null;
@@ -357,6 +370,7 @@ export function boot() {
         ctx.roadEdge = s.roadEdge;
         ctx.roadRowM = row;
         ctx.stationDistanceM = stationDistance(local, origin);
+        if (row != null) ctx.frontageLink = frontageLink();
         const n = local.length;
         if (ctx.roadEdge != null && Number.isInteger(ctx.roadEdge) && ctx.roadEdge >= 0 && ctx.roadEdge < n
           && row != null && Number.isFinite(row) && row > 0 && ctx.zoneCode) {
@@ -472,7 +486,7 @@ export function boot() {
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
   const roadsReady = loadRoads().then(
-    (set) => { s.roads = set; layers?.setRoads(set.geojson); },
+    (set) => { s.roads = set; prepareRoadGraph(set.roads); layers?.setRoads(set.geojson); },
     () => { roadError = "Could not load the road data, so no road width or envelope can be computed. Reload the page to try again."; },
   );
   const platformsReady = loadPlatforms().then(

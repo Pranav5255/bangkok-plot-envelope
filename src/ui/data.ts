@@ -124,6 +124,8 @@ export interface RoadSet {
   geojson: GeoJSON.FeatureCollection;
   /** BMA registry names whose rows disagree (meta.registry_conflicts): name → every width listed. */
   conflicts: Map<string, number[]>;
+  /** meta.boxes: the areas the roads were fetched for; null if the file has none. Ways extend past them, but the ways that join them there are not in the data. */
+  boxes: BakeBox[] | null;
 }
 
 let roadsP: Promise<RoadSet> | null = null;
@@ -135,31 +137,36 @@ async function getJson(file: string): Promise<GeoJSON.FeatureCollection> {
   return (await res.json()) as GeoJSON.FeatureCollection;
 }
 
+/** Parses roads.geojson into Road objects (pure; also used by unit tests on the baked file). */
+export function parseRoads(fc: GeoJSON.FeatureCollection): RoadSet {
+  const roads: Road[] = [];
+  fc.features.forEach((f, id) => {
+    if (f.geometry?.type !== "LineString" || f.geometry.coordinates.length < 2) return;
+    const coords = f.geometry.coordinates.map((p) => [p[0], p[1]] as LngLat);
+    const p = (f.properties ?? {}) as Partial<RoadProps>;
+    const props: RoadProps = {
+      name: p.name ?? null, name_th: p.name_th ?? null, class: p.class ?? "road",
+      row_m: typeof p.row_m === "number" && Number.isFinite(p.row_m) && p.row_m > 0 ? p.row_m : null,
+      row_source: p.row_source ?? "class_default", osm_id: p.osm_id ?? null, bma_name: p.bma_name ?? null,
+    };
+    f.properties = { ...f.properties, _i: id };
+    roads.push({ id, props, coords, bbox: bboxOf(coords), feature: f as GeoJSON.Feature<GeoJSON.LineString> });
+  });
+  const conflicts = new Map<string, number[]>();
+  const meta = (fc as { meta?: { registry_conflicts?: { entries?: { name?: string; row?: number }[] }[]; boxes?: BakeBox[] } }).meta;
+  for (const c of meta?.registry_conflicts ?? []) {
+    const rows = [...new Set((c.entries ?? []).map((e) => e.row).filter((r): r is number => typeof r === "number"))].sort((a, b) => a - b);
+    for (const e of c.entries ?? []) if (e.name) conflicts.set(e.name, rows);
+  }
+  // The bake boxes the roads were fetched for (D-B14: a road-link walk that leaves them is "unknown").
+  const boxes = Array.isArray(meta?.boxes) && meta.boxes.length ? meta.boxes : null;
+  return { roads, geojson: fc, conflicts, boxes };
+}
+
 /** Public roads (LineStrings) with right-of-way and its source (D-3). Shared promise; a failed load can be retried. */
 export function loadRoads(): Promise<RoadSet> {
   if (!roadsP) {
-    roadsP = getJson("roads.geojson").then((fc) => {
-      const roads: Road[] = [];
-      fc.features.forEach((f, id) => {
-        if (f.geometry?.type !== "LineString" || f.geometry.coordinates.length < 2) return;
-        const coords = f.geometry.coordinates.map((p) => [p[0], p[1]] as LngLat);
-        const p = (f.properties ?? {}) as Partial<RoadProps>;
-        const props: RoadProps = {
-          name: p.name ?? null, name_th: p.name_th ?? null, class: p.class ?? "road",
-          row_m: typeof p.row_m === "number" && Number.isFinite(p.row_m) && p.row_m > 0 ? p.row_m : null,
-          row_source: p.row_source ?? "class_default", osm_id: p.osm_id ?? null, bma_name: p.bma_name ?? null,
-        };
-        f.properties = { ...f.properties, _i: id };
-        roads.push({ id, props, coords, bbox: bboxOf(coords), feature: f as GeoJSON.Feature<GeoJSON.LineString> });
-      });
-      const conflicts = new Map<string, number[]>();
-      const meta = (fc as { meta?: { registry_conflicts?: { entries?: { name?: string; row?: number }[] }[] } }).meta;
-      for (const c of meta?.registry_conflicts ?? []) {
-        const rows = [...new Set((c.entries ?? []).map((e) => e.row).filter((r): r is number => typeof r === "number"))].sort((a, b) => a - b);
-        for (const e of c.entries ?? []) if (e.name) conflicts.set(e.name, rows);
-      }
-      return { roads, geojson: fc, conflicts };
-    });
+    roadsP = getJson("roads.geojson").then(parseRoads);
     roadsP.catch(() => { roadsP = null; });
   }
   return roadsP;

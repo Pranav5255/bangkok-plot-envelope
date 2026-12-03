@@ -1,7 +1,7 @@
 // Public core API (CONTRACT.md "Core API"). Pure TypeScript, no DOM.
 
 export type {
-  BuildingType, Check, Design, DesignFloor, Envelope, EnvelopeFloor, MultiRing, Plan, Ring, Rule, RuleId, RuleSource,
+  BuildingType, Check, Design, DesignFloor, Envelope, EnvelopeFloor, LinkStatus, MultiRing, Plan, Ring, Rule, RuleId, RuleSource,
   SiteContext, ZoneRules,
 } from "./types";
 export { toLocal, toLngLat } from "./geo";
@@ -12,7 +12,7 @@ export {
   signedArea, thaiUnits, usablePlot, validatePlot,
 } from "./geometry";
 export {
-  condoTier, condoTierStatus, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, MAX_ROW_M, MIN_ROW_M, officeTier, officeTierStatus,
+  condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, MAX_ROW_M, MIN_ROW_M, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, STATION_RADIUS_M, zoningOpenSpace,
 } from "./rules";
 export type { BuildingSize, TierStatus } from "./rules";
