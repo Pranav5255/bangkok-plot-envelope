@@ -31,7 +31,19 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
     maxPitch: 60,
     attributionControl: false,
   });
-  map.addControl(new AttributionControl({ compact: false }), "bottom-right");
+  // D-B23: compact on every size: an ⓘ button that opens the full attribution text. MapLibre opens it the first time
+  // the text arrives (and closes it on the first drag); start it closed so it never wraps over the map.
+  map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+  const attrib = container.querySelector<HTMLElement>(".maplibregl-ctrl-attrib");
+  if (attrib) {
+    const mo = new MutationObserver(() => {
+      if (!attrib.classList.contains("maplibregl-compact")) return;
+      mo.disconnect();
+      attrib.classList.remove("maplibregl-compact-show");
+      attrib.removeAttribute("open");
+    });
+    mo.observe(attrib, { attributes: true, attributeFilter: ["class"] });
+  }
   // D-B22: the result card floats at the top-left, so the zoom/compass and the scale sit at the top-right.
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
   map.addControl(new ScaleControl({ unit: "metric" }), "top-right"); // bottom-left would sit under the long attribution line

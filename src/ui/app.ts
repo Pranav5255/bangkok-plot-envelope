@@ -3,6 +3,7 @@ import {
   listRules, ruleOffEffects, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Check, type Design, type Envelope, type LinkStatus, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
+import { MercatorCoordinate } from "maplibre-gl";
 import { BuildingLayer, buildingsOnPlot } from "./buildings3d";
 import {
   loadBuildings, loadPlatforms, loadRoads, loadZones, gisValues, zonesLoaded,
@@ -15,13 +16,14 @@ import { prepareRoadGraph, roadLink } from "./roadlink";
 import { OffEffectsScheduler, withEffects } from "./offeffects";
 import { createMap, SiteLayers } from "./map";
 import { DesignsPanel } from "./designs";
-import { BINDING, Panel, YieldPanel, roadLabel, type BuildingsView, type RoadView } from "./panel";
+import { BINDING, Panel, YieldPanel, roadLabel, roadShort, type BuildingsView, type RoadView } from "./panel";
 import { PRESETS } from "./presets";
 import { measureOrbit, type OrbitOptions } from "./perf";
 import { Report, type ReportView } from "./report";
 import { centroid, lookupSite, type SiteResult } from "./site";
 import { decode, encode } from "./urlstate";
 import { makeJumpBar, makeRegion, type Region } from "./layout";
+import { BottomSheet, PHONE } from "./sheet";
 
 /** What the UI knows so far. Road edge and width stay null when no road is known; never filled with guesses. */
 export type PartialContext = Omit<SiteContext, "roadEdge" | "roadRowM" | "stationDistanceM" | "zoneCode"> & {
@@ -123,12 +125,16 @@ export function boot() {
   makeJumpBar(root.querySelector<HTMLElement>(".jumpbar")!, [
     { label: "Inputs", id: "sec-inputs", region: leftR }, { label: "Rules", id: "sec-rules", region: rightR },
     { label: "Designs", id: "sec-designs", region: dockR }, { label: "Compare", id: "sec-compare", region: dockR },
-  ]);
+  ], () => { if (PHONE.matches && sheet.snapState !== "full") sheet.snap("full"); });
+  // D-B23: the Result card is the first thing in the sheet. Desktop: it floats over the map's top-left (>= 1280 px)
+  // or heads the inputs column (900-1279 px); phones: it is the bottom sheet's peek.
   const card = document.createElement("section");
   card.className = "hl-card";
   card.setAttribute("data-testid", "headline-card");
   card.setAttribute("aria-label", "Result");
-  mapWrap.append(card);
+  const sheetEl = root.querySelector<HTMLElement>(".sheet")!;
+  sheetEl.prepend(card);
+  const sheet = new BottomSheet(sheetEl, card, root);
 
   const s: State = {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
@@ -161,6 +167,7 @@ export function boot() {
       blankEdges: s.blankEdges,
       detectedEdge: s.detectedEdge,
       detectedName: s.detectedEdge != null && s.road && s.detectedEdge === s.roadEdge ? roadLabel(s.road.props) : null,
+      detectedShort: s.detectedEdge != null && s.road && s.detectedEdge === s.roadEdge ? roadShort(s.road.props) : null,
       note: s.roadNote,
       conflictRows: conflict && conflict.length > 1 ? conflict : null,
       station: s.station,
@@ -493,7 +500,7 @@ export function boot() {
 
   const panel = new Panel({ top: root.querySelector<HTMLElement>(".topbar")!, left: leftR.body, right: rightR.body, card, mapWrap }, {
     onUndo: () => drawer?.undo(),
-    onDraw: () => { measure?.stop(); if (drawer) drawer.start(); else drawPending = true; },
+    onDraw: () => { measure?.stop(); sheet.snap("peek"); if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
@@ -507,7 +514,7 @@ export function boot() {
     },
     onWidth: (m) => { s.rowOverrideM = m; recompute(); },
     onBlankWall: (i, blank) => setBlankWall(i, blank),
-    onPreset: (p) => { void loadPlot(p.ring); },
+    onPreset: (p) => { sheet.snap("peek"); void loadPlot(p.ring); },
     onRuleToggle: (id, enabled) => setRuleEnabled(id, enabled),
     onRuleHover: (id) => { if (s.highlightRule !== id) { s.highlightRule = id; syncHighlight(); } },
     onPlan: (p) => {
@@ -561,7 +568,7 @@ export function boot() {
       (drawing) => { s.drawing = drawing; render(); },
     );
     drawer.onHistory = (can) => { if (can !== s.canUndo) { s.canUndo = can; render(); } };
-    measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); }, panel.measureSlot);
+    measure = new MeasureTool(map, mapEl, () => { sheet.snap("peek"); if (drawer?.isDrawing) drawer.cancel(); }, panel.measureSlot);
     drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);
     if (drawPending) { drawPending = false; drawer.start(); }
@@ -592,11 +599,29 @@ export function boot() {
   function reveal(ring: LngLatRing) {
     let w = Infinity, so = Infinity, e = -Infinity, n = -Infinity;
     for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); so = Math.min(so, y); n = Math.max(n, y); }
-    // D-B22: keep the plot clear of the floating result card (top-left), within reason on a short map.
-    const mh = mapEl.clientHeight || 400;
-    const cardBottom = card.offsetTop + Math.max(card.offsetHeight, card.classList.contains("min") ? 0 : 150);
+    map.fitBounds([[w, so], [e, n]], { padding: revealPadding(), maxZoom: 18, duration: 0 });
+  }
+
+  /**
+   * Padding that keeps a framed plot (and the design rising from it) clear of what covers the map (D-B22, D-B23).
+   * Phones: the bottom sheet's peek covers the map's bottom. Desktop with the card floating over a map >= 700 px wide:
+   * pad the LEFT by the card, so a tall design rises beside it, not into it. A narrower map with a floating card
+   * (a side panel opened over a small screen) keeps the D-B22 top padding. The card in the inputs column: no cover.
+   */
+  function revealPadding() {
+    const mw = mapEl.clientWidth || 600, mh = mapEl.clientHeight || 400;
+    const side = Math.min(80, Math.round(mw * 0.1));
+    if (PHONE.matches) {
+      const peek = sheet.peekHeight();
+      return { top: Math.min(40, Math.round(mh * 0.08)), bottom: Math.min(peek + 24, Math.round(mh * 0.6)), left: side, right: side };
+    }
+    const m = mapEl.getBoundingClientRect(), c = card.getBoundingClientRect();
+    const covers = c.width > 0 && c.left < m.right && c.right > m.left && c.top < m.bottom && c.bottom > m.top;
+    if (!covers) return { top: 80, bottom: Math.min(80, Math.round(mh * 0.12)), left: 80, right: 80 };
+    if (mw >= 700) return { top: 80, bottom: Math.min(80, Math.round(mh * 0.12)), left: Math.round(c.right - m.left) + 40, right: 60 };
+    const cardBottom = c.top - m.top + Math.max(c.height, card.classList.contains("min") ? 0 : 150);
     const top = Math.min(Math.max(80, cardBottom + 24), Math.round(mh * 0.45));
-    map.fitBounds([[w, so], [e, n]], { padding: { top, bottom: Math.min(80, Math.round(mh * 0.12)), left: 80, right: 80 }, maxZoom: 18, duration: 0 });
+    return { top, bottom: Math.min(80, Math.round(mh * 0.12)), left: 80, right: 80 };
   }
 
   /**
@@ -652,6 +677,20 @@ export function boot() {
     project: (ll: LngLat) => {
       const p = map.project(ll);
       return [p.x, p.y] as [number, number];
+    },
+    /**
+     * D-B23 (optional, for layout checks): like project(), for a point `altM` metres above the ground, through the
+     * matrix the map draws with (mercator 0..1 → clip space). Returns null if MapLibre does not expose it.
+     */
+    projectAlt: (ll: LngLat, altM: number): [number, number] | null => {
+      type Cam = { projectedCamera?: { mercatorMatrix?: ArrayLike<number> } };
+      const cam = ((map as unknown as { _camera?: Cam })._camera ?? (map as unknown as Cam)).projectedCamera; // MapLibre internal
+      const m = cam?.mercatorMatrix;
+      if (!m) return null;
+      const c = MercatorCoordinate.fromLngLat({ lng: ll[0], lat: ll[1] }, altM);
+      const x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13];
+      const w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15];
+      return [((x / w + 1) / 2) * mapEl.clientWidth, ((1 - y / w) / 2) * mapEl.clientHeight];
     },
     /** Orbits the camera and returns frame-time stats in ms (R34, D-27). Optional: not part of the core contract. */
     measureOrbit: (opts?: OrbitOptions) => measureOrbit(map, opts),

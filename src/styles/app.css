@@ -74,8 +74,10 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Concept designs (B05) */
 .recon p { margin-top: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.compare { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
-.compare th, .compare td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.compare { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: auto; }
+/* D-B23: no mid-word breaks: labels wrap at spaces only, numbers never wrap and are right-aligned. */
+.compare th, .compare td { border-top: 1px solid var(--line); padding: 3px 4px; text-align: right; font-variant-numeric: tabular-nums; word-break: normal; overflow-wrap: normal; }
+.compare td, .compare thead th { white-space: nowrap; }
 .compare th[scope="row"], .compare thead th:first-child { text-align: left; color: var(--muted); font-weight: 500; }
 .compare thead th { font-weight: 600; }
 .rgroup { font-size: 12px; margin: 10px 0 4px; color: var(--muted); font-weight: 600; }
@@ -98,7 +100,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   html, body { height: auto; overflow: visible; background: #fff; }
   .shell, .side, .dock, .topbar, .map, #app, [data-testid="map"], [data-testid^="toggle-"], .maplibregl-map, .maplibregl-canvas-container,
   [data-testid="draw-plot"], [data-testid="type-select"], [data-testid="plan-select"], [data-testid="road-width-input"], [data-testid="road-edge-select"],
-  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"], [data-testid^="blank-wall-"] { display: none !important; }
+  [data-testid="report-print"], [data-testid^="type-seg-"], .sheet-handle, [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"], [data-testid^="blank-wall-"] { display: none !important; }
   .report { display: block; font-size: 8.5pt; line-height: 1.25; color: #000; }
   .report h1 { font-size: 13pt; margin: 0 0 4pt; }
   .report h2 { font-size: 9pt; margin: 0 0 2pt; color: #000; }
@@ -148,15 +150,19 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 /* ===== D-B22: frame. Top bar; inputs left; map + floating result centre; rules right; designs docked under the map.
    Every region collapses (button with aria-expanded); all open on every load; nothing persisted. ===== */
 .shell {
-  display: grid; height: 100vh; height: 100dvh; width: 100vw; overflow: hidden;
-  grid-template-rows: var(--top-h) minmax(0, 1fr);
+  position: relative; display: grid; height: 100vh; height: 100dvh; width: 100vw; overflow: hidden;
+  /* D-B23: the map and the dock are rows of the shell; the "card" cell is empty unless the card heads the inputs. */
+  grid-template-rows: var(--top-h) auto minmax(0, 1fr) var(--dh, var(--dock-h));
   grid-template-columns: var(--lw, var(--left-w)) minmax(0, 1fr) var(--rw, var(--right-w));
-  grid-template-areas: "top top top" "left centre right";
-  transition: grid-template-columns 0.18s ease;
+  grid-template-areas: "top top top" "card map right" "left map right" "left dock right";
+  transition: grid-template-columns 0.18s ease, grid-template-rows 0.18s ease;
 }
+.shell[data-dock="closed"] { --dh: 37px; }
+.sheet, .sheet-scroll { display: contents; }
+.sheet-handle { display: none; }
 .shell[data-left="closed"] { --lw: var(--rail-w); }
 .shell[data-right="closed"] { --rw: var(--rail-w); }
-@media (prefers-reduced-motion: reduce) { .shell, .dock { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .shell, .dock, .sheet { transition: none !important; } }
 
 .topbar {
   grid-area: top; position: relative; z-index: 10; display: flex; align-items: center; gap: 14px; min-width: 0;
@@ -203,25 +209,23 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .side.collapsed .region-h { writing-mode: vertical-rl; }
 .side-left.collapsed .region-h { transform: rotate(180deg); }
 
-.centre { grid-area: centre; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.map-wrap { position: relative; flex: 1 1 auto; min-height: 0; }
+.map-wrap { grid-area: map; position: relative; min-width: 0; min-height: 0; }
 /* Two classes, so MapLibre's own .maplibregl-map { position: relative } does not win. */
 .map-wrap > .map { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 .dock {
-  flex: 0 0 var(--dock-h); height: var(--dock-h); min-height: 0; display: flex; flex-direction: column;
-  background: #fff; border-top: 1px solid var(--line); transition: flex-basis 0.18s ease, height 0.18s ease;
+  grid-area: dock; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: #fff; border-top: 1px solid var(--line);
 }
-.dock.collapsed { flex-basis: 37px; height: 37px; }
 .dock .region-head { min-height: 32px; padding: 2px 6px 2px 12px; }
 .dock-sum { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dock > .region-body { padding: 0; overflow: hidden; }
 .designs { height: 100%; }
 .dock-msg { margin: 10px 12px; }
-.dock-grid { display: grid; grid-template-columns: repeat(var(--ncols, 2), minmax(0, 1fr)) minmax(0, 1fr); height: 100%; }
+.dock-grid { display: grid; grid-template-columns: repeat(var(--ncols, 2), minmax(0, 1fr)) minmax(190px, 0.9fr); height: 100%; }
 .dcol .compare th, .dcol .compare td { padding: 2px 4px; }
 
-.dcol { position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; border-right: 1px solid var(--line); }
+.dcol { container-type: inline-size; position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; border-right: 1px solid var(--line); }
 .dcol:last-child { border-right: 0; }
 .dcol.on { background: #fbfdfe; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -231,7 +235,9 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tab:focus-visible, .check:focus-visible, .rname:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Two columns where a label fits whole, else one column (the column scrolls; labels are never cut). */
-.checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(114px, 1fr)); gap: 1px 4px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px 4px; }
+/* D-B23: two columns whenever the design column is at least 220 px wide; a label that does not fit wraps, never cut. */
+@container (min-width: 220px) { .checklist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .check {
   position: relative; font: inherit; font-size: 11.5px; line-height: 1.25; display: flex; align-items: center; gap: 4px; width: 100%; min-height: 22px;
   text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 1px 3px; cursor: pointer; color: var(--ink);
@@ -241,7 +247,7 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .ci.pass { background: #dafbe1; color: #116329; }
 .ci.fail { background: #cf222e; color: #fff; }
 .ci.flag { background: #f5d90a; color: #4d3800; }
-.clabel { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clabel { min-width: 0; overflow-wrap: normal; }
 .check.fail .clabel { color: #a40e26; font-weight: 600; }
 .check-detail { font-size: 11.5px; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
 .check-detail.on { color: var(--ink); background: #f3f5f7; border-radius: 4px; padding: 4px 6px; }
@@ -254,8 +260,9 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .recon p { font-size: 11.5px; }
 
 /* Floating result card (D-B13, D-B20, D-B22): top-left of the map; minimises to its sentence. */
+/* D-B23: the card is a grid item of the shell, absolutely placed in the map's cell (top-left), <= 340 px wide. */
 .hl-card {
-  position: absolute; top: 10px; left: 10px; z-index: 3; width: min(350px, calc(100% - 70px)); max-height: calc(100% - 50px); overflow: auto;
+  grid-area: map; position: absolute; top: 10px; left: 10px; z-index: 3; width: min(340px, calc(100% - 70px)); max-height: calc(100% - 50px); overflow: auto;
   background: rgba(255,255,255,.97); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.18); padding: 6px 8px 8px 12px;
 }
 .hl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
@@ -266,7 +273,30 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .hl-card .hl-verdict { margin: 0 0 6px; font-size: 13px; }
 .hl-card.min .hl-more { display: none; }
 .hl-card.min .hl-sentence { margin: 0; }
-.hl-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.hl-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+/* D-B23: building type as a segmented control (radio group) at the top of the card. */
+.type-seg { display: flex; margin: 4px 0 6px; border: 1px solid var(--accent); border-radius: 7px; overflow: hidden; }
+.seg { flex: 1 1 0; min-width: 0; font: inherit; font-size: 13px; font-weight: 600; padding: 4px 6px; border: 0; border-left: 1px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; white-space: nowrap; }
+.seg:first-child { border-left: 0; }
+.seg[aria-checked="true"] { background: var(--accent); color: #fff; }
+.seg:hover:not([aria-checked="true"]) { background: var(--accent-soft); }
+.seg:focus-visible { outline: 2px solid #ffb200; outline-offset: -2px; }
+/* D-B23: top bar menus. The "⋯" button exists on phones only; the examples menu only when the chips do not fit. */
+.more-btn, .ex-toggle { display: none; }
+.brand-short { display: none; }
+.tools-menu { display: flex; gap: 6px; align-items: center; }
+.examples { position: relative; }
+.examples.as-menu { flex-direction: row; align-items: center; }
+.examples.as-menu .ex-label { display: none; }
+.examples.as-menu .ex-toggle { display: inline-block; padding: 5px 10px; white-space: nowrap; }
+.examples.as-menu .presets { display: none; }
+.examples.as-menu.open .presets {
+  display: flex; flex-direction: column; align-items: stretch; position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; overflow: visible;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 6px; gap: 4px;
+}
+.examples.as-menu.open .btn.preset { text-align: left; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+.edge-full { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
+.maplibregl-ctrl-attrib.maplibregl-compact { font-size: 11px; }
 .chip { display: flex; flex-direction: column; background: var(--accent-soft); border-radius: 6px; padding: 3px 7px; min-width: 0; }
 .chip .k { font-size: 11px; color: var(--muted); line-height: 1.25; }
 .chip .v { font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -300,42 +330,89 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .rules-list .rgroup { margin: 8px 0 2px; }
 .env .kv { font-size: 13px; }
 
-/* Between 900 and 1200 px: narrower side panels and a tighter top bar. */
-@media (max-width: 1199px) {
-  :root { --left-w: 264px; --right-w: 300px; }
+/* D-B23: 1280-1439 px: slimmer side panels so the map stays >= 700 px wide and the card can sit beside the plot. */
+@media (max-width: 1439px) {
+  :root { --left-w: 280px; --right-w: 300px; }
+}
+/* 900-1279 px: narrower panels; the Result card heads the inputs column instead of covering a small map. */
+@media (max-width: 1279px) {
+  :root { --left-w: 268px; --right-w: 276px; --dock-h: clamp(190px, 31vh, 262px); }
+  .hl-card { grid-area: card; position: relative; top: auto; left: auto; width: auto; max-height: none; margin: 8px 8px 0; z-index: 1; box-shadow: none; }
+  .shell[data-left="closed"] .hl-card { grid-area: map; position: absolute; top: 10px; left: 10px; width: min(320px, calc(100% - 70px)); max-height: calc(100% - 50px); margin: 0; z-index: 3; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+  .side-left { border-top: 0; }
+  .rule .rvalue { max-width: 38%; }
+}
+@media (min-width: 900px) and (max-width: 1279px) {
   .brand { font-size: 15px; }
   .topbar { gap: 10px; }
   .btn.preset { font-size: 12px; padding: 2px 8px; }
   .btn.draw-btn, .draw-row .btn, .btn.tool { padding: 5px 9px; }
 }
 
-/* Narrow screens (< 900 px, D-B12 kept: full-width map on top): the map and its result card stay pinned, then ONE
-   scrolling stack (inputs, rules, designs, compare) with a sticky jump bar; each section still collapses. */
+/* D-B23 phones (< 900 px): top bar (one row of tools + one scrolling row of examples), the map fills the rest of
+   the screen, and everything else is one bottom sheet over the map's lower part. Peek = the Result card (answer and
+   building type); the inputs, rules, designs and compare scroll inside the sheet under the sticky jump bar. */
 @media (max-width: 899px) {
-  :root { --mmap: max(260px, 46dvh); }
-  .shell { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; transition: none; }
-  .centre { display: contents; }
-  /* D-B22 fix round: a compact top bar (about 110 px, was about 180): title; draw, undo and the tools on one row;
-     then the examples. The map below it is sticky, so the bar scrolls away once the user reads on. */
-  .topbar { order: 0; flex-wrap: wrap; height: auto; gap: 4px 4px; padding: 5px 8px 6px; z-index: 6; position: relative; }
-  .brand { font-size: 15px; flex-basis: 100%; }
-  .draw-row { gap: 4px; order: 1; }
-  .btn.draw-btn, .draw-row .btn, .btn.tool { padding: 4px 8px; font-size: 13px; }
-  .tools { margin-left: auto; gap: 4px; order: 2; }
-  .examples { flex-basis: 100%; order: 3; }
-  .ex-label { margin-bottom: 1px; }
-  .presets { flex-wrap: wrap; overflow: visible; }
-  .btn.preset { font-size: 12.5px; padding: 2px 8px; }
-  .map-wrap { order: 1; position: sticky; top: 0; z-index: 4; flex: none; height: var(--mmap); border-bottom: 1px solid var(--line); }
+  .shell { display: flex; flex-direction: column; overflow: hidden; transition: none; --sheet-h: 0px; }
+  .topbar {
+    flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand draw tools" "ex ex ex";
+    align-items: center; height: auto; gap: 4px 6px; padding: 5px 8px 4px; z-index: 6; position: relative;
+  }
+  .brand { grid-area: brand; font-size: 15px; min-width: 0; }
+  .brand-long, .draw-btn .long { display: none; }
+  .brand-short { display: inline; }
+  .draw-row { grid-area: draw; gap: 4px; }
+  .btn.draw-btn, .draw-row .btn, .btn.tool { padding: 5px 9px; font-size: 13px; }
+  .tools { grid-area: tools; position: relative; margin: 0; }
+  .more-btn { display: inline-block; font-size: 18px; line-height: 1; padding: 4px 10px 7px; }
+  .tools.open .more-btn, .more-btn:has(~ .tools-menu [aria-pressed="true"]) { background: var(--accent-soft); border-color: var(--accent); }
+  .tools-menu { display: none; }
+  .tools.open .tools-menu {
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px; position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+    min-width: 180px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); padding: 6px;
+  }
+  .tools-menu .btn.tool, .tools-menu .share-wrap > .btn { width: 100%; text-align: left; padding: 8px 12px; font-size: 14px; }
+  .tools-menu .share-pop { position: static; width: auto; margin-top: 4px; box-shadow: none; }
+  .examples, .examples.as-menu { grid-area: ex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .examples::-webkit-scrollbar { display: none; }
+  .ex-label { flex: none; font-size: 12px; }
+  .presets { flex: none; flex-wrap: nowrap; overflow: visible; }
+  .btn.preset { font-size: 13px; padding: 3px 10px; }
+  .map-wrap { flex: 1 1 auto; min-height: 0; z-index: 1; }
+
+  .sheet {
+    display: flex; flex-direction: column; position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; height: 40%; max-height: calc(100% - 60px);
+    background: #fff; border-radius: 14px 14px 0 0; box-shadow: 0 -2px 14px rgba(0,0,0,.22); transition: height 0.22s ease; overflow: hidden;
+  }
+  .sheet.dragging { transition: none; }
+  .sheet-handle {
+    display: flex; justify-content: center; align-items: center; flex: none; width: 100%; height: 22px; padding: 0; border: 0;
+    background: none; cursor: grab; touch-action: none;
+  }
+  .sheet-handle .grip { width: 40px; height: 5px; border-radius: 3px; background: #c4c9cf; }
+  .sheet-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+  .sheet-scroll { display: block; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+  /* The card is the peek: in flow, no float, no shadow. Capped so the peek stays <= 45% of the screen. */
+  .hl-card, .shell[data-left="closed"] .hl-card {
+    position: static; grid-area: auto; flex: none; width: auto; margin: 0; max-height: calc(45dvh - 22px); overflow: auto;
+    border: 0; border-radius: 0; box-shadow: none; background: #fff; padding: 0 10px 8px;
+  }
+  .hl-head { margin-bottom: 0; }
+  .type-seg { margin: 2px 0 6px; }
+  .seg { font-size: 14px; padding: 6px 6px; }
+  .hl-card .hl-sentence { font-size: 14px; line-height: 1.35; margin-bottom: 3px; }
+  .hl-card .hl-verdict { font-size: 13px; line-height: 1.3; margin-bottom: 6px; }
+  .chip { padding: 2px 6px; }
+  .chip .k { font-size: 10.5px; line-height: 1.2; }
+  .chip .v { font-size: 12.5px; line-height: 1.25; }
+
   .jumpbar {
-    order: 2; display: flex; gap: 4px; position: sticky; top: var(--mmap); z-index: 4; flex: none; overflow-x: auto;
+    display: flex; gap: 4px; position: sticky; top: 0; z-index: 4; overflow-x: auto;
     padding: 6px 8px; background: #fff; border-bottom: 1px solid var(--line);
   }
   .jump { font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-decoration: none; white-space: nowrap; }
-  .side-left { order: 3; } .side-right { order: 4; } .dock { order: 5; }
-  .side, .dock { flex: none; height: auto; overflow: visible; border: 0; border-top: 1px solid var(--line); }
-  .side, .dock, #sec-compare { scroll-margin-top: calc(var(--mmap) + 44px); }
-  .dock.collapsed { height: auto; }
+  .side, .dock { height: auto; overflow: visible; border: 0; border-top: 1px solid var(--line); }
+  .side, .dock, #sec-compare { scroll-margin-top: 44px; }
   .region-body, .dock > .region-body { overflow: visible; }
   .side.collapsed .region-head { flex-direction: row; height: auto; padding: 4px 6px 4px 12px; }
   .side.collapsed .region-toggle { order: 0; margin-left: auto; }
@@ -343,13 +420,9 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
   .dock-grid { grid-template-columns: minmax(0, 1fr); height: auto; }
   .dcol { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .dcol .check-detail { position: static; margin-bottom: 0; box-shadow: none; }
-  /* Compact card on phones so it covers less of the map (the plot is framed below it, see reveal() in app.ts). */
-  .hl-card { top: 6px; left: 6px; width: calc(100% - 58px); padding: 3px 4px 5px 8px; border-radius: 8px; }
-  .hl-head { margin-bottom: 0; }
-  .hl-card .hl-sentence { font-size: 12.5px; line-height: 1.3; margin-bottom: 2px; }
-  .hl-card .hl-verdict { font-size: 12px; line-height: 1.3; margin-bottom: 4px; }
-  .hl-chips { gap: 4px; }
-  .chip { padding: 2px 5px; }
-  .chip .k { font-size: 10px; line-height: 1.2; }
-  .chip .v { font-size: 12px; line-height: 1.25; }
+
+  /* Map overlays sit above the sheet. */
+  .map-wrap .maplibregl-ctrl-bottom-right, .map-wrap .maplibregl-ctrl-bottom-left { bottom: var(--sheet-h); transition: bottom 0.22s ease; }
+  .measure-box, .draw-hint { bottom: calc(var(--sheet-h) + 30px); }
+  .draw-hint { left: 8px; right: 8px; transform: none; max-width: none; }
 }

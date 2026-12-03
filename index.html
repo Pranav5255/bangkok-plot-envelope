@@ -7,18 +7,22 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 </head>
 <body>
-  <!-- D-B22: top bar, inputs left, map + floating result centre, rules right, designs docked under the map. -->
+  <!-- D-B22: top bar, inputs left, map + floating result centre, rules right, designs docked under the map.
+       D-B23: on phones (< 900 px) the map fills the screen and everything else sits in one bottom sheet (.sheet):
+       its peek is the Result card, the rest scrolls inside it. On desktop .sheet and .sheet-scroll are display: contents. -->
   <div id="app" class="shell">
     <header class="topbar" aria-label="Tools"></header>
-    <nav class="jumpbar" aria-label="Jump to section"></nav>
-    <aside class="side side-left" id="sec-inputs" aria-label="Plot inputs"></aside>
-    <main class="centre">
-      <div class="map-wrap">
-        <div class="map" data-testid="map"></div>
+    <div class="map-wrap">
+      <div class="map" data-testid="map"></div>
+    </div>
+    <div class="sheet" id="sheet">
+      <div class="sheet-scroll">
+        <nav class="jumpbar" aria-label="Jump to section"></nav>
+        <aside class="side side-left" id="sec-inputs" aria-label="Plot inputs"></aside>
+        <aside class="side side-right" id="sec-rules" aria-label="Rules for this plot"></aside>
+        <section class="dock" id="sec-designs" aria-label="Concept designs"></section>
       </div>
-      <section class="dock" id="sec-designs" aria-label="Concept designs"></section>
-    </main>
-    <aside class="side side-right" id="sec-rules" aria-label="Rules for this plot"></aside>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
