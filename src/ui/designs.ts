@@ -48,6 +48,7 @@ export class DesignsPanel {
   private selected: string | null = null;
   /** The checklist item whose detail is shown, per design (click or focus; for touch, where there is no hover). */
   private shown: Record<string, string | null> = {};
+  private last: DesignsView | null = null;
   private onSelect: (d: Design | null) => void;
   /** One-line pass summary for the collapsed dock header. */
   summary = "";
@@ -63,6 +64,15 @@ export class DesignsPanel {
   }
 
   render(v: DesignsView) {
+    // D-B22: the app calls render() on every state change (map notes, buildings, drawing state). Rebuilding the dock
+    // each time replaced the checklist buttons under the user's pointer; skip the rebuild when the inputs are the same.
+    const last = this.last;
+    if (last && last.designs === v.designs && last.checks === v.checks && last.plot === v.plot
+      && last.note === v.note && last.emptyReason === v.emptyReason) {
+      this.onSelect(this.current(v));
+      return;
+    }
+    this.last = v;
     const root = this.el;
     root.replaceChildren();
     const sel = this.current(v);
@@ -91,7 +101,7 @@ export class DesignsPanel {
         type: "button", class: `tab${on ? " on" : ""}`, "aria-pressed": String(on),
         "data-testid": `design-tab-${d.id}`, title: on ? "Shown in 3D" : "Show this design in 3D",
       }, h("span", { class: "tname" }, d.name), h("span", { class: "tsum" }, `${passed}/${cs.length} pass${on ? " · in 3D" : ""}`));
-      tab.addEventListener("click", () => { this.selected = d.id; this.render(v); });
+      tab.addEventListener("click", () => { this.selected = d.id; this.last = null; this.render(v); });
       grid.append(h("div", { class: `dcol${on ? " on" : ""}` }, tab, this.checklist(d, cs)));
     }
     this.summary = sums.join(" · ");
@@ -109,6 +119,7 @@ export class DesignsPanel {
       detail.classList.toggle("on", !!c);
       box.querySelectorAll<HTMLElement>(".check").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.cid === c?.id)));
     };
+    let pressed: string | null = null;
     for (const c of checks) {
       const b = badgeOf(c.pass);
       const item = h("button", {
@@ -119,8 +130,16 @@ export class DesignsPanel {
         h("span", { class: "sr-only" }, `${b}: `),
         h("span", { class: "clabel" }, shortLabel(c)),
         h("span", { class: "sr-only" }, ` (required ${val(c.required)}, actual ${val(c.actual)})`));
-      item.addEventListener("click", () => show(this.shown[d.id] === c.id ? null : c));
-      item.addEventListener("focus", () => show(c));
+      // D-B22: a mouse click or touch tap focuses the button before the click fires. If focus showed the detail and
+      // the click then toggled, one gesture would show and hide it. So focus that comes from a pointer press is left
+      // to the click, which toggles against the state before the gesture; keyboard focus (Tab) shows it directly.
+      item.addEventListener("pointerdown", () => { pressed = c.id; });
+      item.addEventListener("focus", () => { if (pressed !== c.id) show(c); });
+      item.addEventListener("blur", () => { if (pressed === c.id) pressed = null; });
+      item.addEventListener("click", () => {
+        pressed = null;
+        show(this.shown[d.id] === c.id ? null : c);
+      });
       box.append(h("li", {}, item));
     }
     if (!checks.length) box.append(h("li", { class: "muted" }, "No checks returned for this design."));
