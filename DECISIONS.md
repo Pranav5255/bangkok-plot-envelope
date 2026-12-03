@@ -7,6 +7,7 @@ Only choices a reviewer would question. Each one has the reason, what was reject
 - Chosen: zone rules are a data table and the engine is zone-agnostic. Develop on พ.3. Load ย.10 at about T+12 and compare the two on screen, then pick the headline zone from real output.
 - Rejected: two full parallel builds, which would halve the depth of each. Committing to one zone blind.
 - Would change if: ย.10 shows the rules better on screen.
+- Outcome (2026-12-03, candidate's call after brief/zone-compare/COMPARISON.md): พ.3 near BTS On Nut stays the headline zone. Its rules change visibly with the plot, road and station distance. ย.10 Phrom Phong stays in the tool as a second example of the same engine.
 
 ## D-2: Building types are condo, office and low-rise residential
 - Their rules differ visibly: open space is 30% for residential and 10% for other uses; high-rise rules start at 23 m; only condos have the size-vs-road tiers.
