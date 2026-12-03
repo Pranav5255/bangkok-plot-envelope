@@ -62,7 +62,7 @@ Not modelled:
 - the EIA's "usable area" (GFA is used, which is larger, so the flag errs early);
 - the office tier's operating area (GFA is used, which is stricter);
 - condo and office size clauses in zones other than 2556 พ.2/พ.3 (the checklist flags them for a manual look);
-- MR33 ข้อ 2's condition that the frontage road joins another public road ≥ 10 m wide, and a blank wall on the boundary (0 m with the neighbour's consent; blank walls at 1 m / 2 m are modelled, see Limits).
+- a blank wall on the boundary (0 m with the neighbour's consent; blank walls at 1 m / 2 m are modelled, see Limits).
 
 ## Decisions
 

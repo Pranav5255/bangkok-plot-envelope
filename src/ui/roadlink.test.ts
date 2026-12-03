@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import roadsRaw from "../../public/data/roads.geojson?raw";
 import platformsRaw from "../../public/data/platforms.geojson?raw";
-import { computeEnvelope, distanceToNearestM, signedArea, toLocal, type Ring, type SiteContext } from "../core";
+import { computeEnvelope, distanceToNearestM, highRiseGate, signedArea, toLocal, type Ring, type SiteContext } from "../core";
 import { parseRoads, type BakeBox, type LngLat, type Road, type RowSource } from "./data";
 import { findFrontage } from "./frontage";
 import { PRESETS } from "./presets";
@@ -15,13 +15,13 @@ const KX = 111_320 * Math.cos((O[1] * Math.PI) / 180), KY = 110_574;
 const ll = ([x, y]: [number, number]): LngLat => [O[0] + x / KX, O[1] + y / KY];
 let nextId = 0;
 function way(
-  pts: [number, number][], p: { name?: string | null; cls?: string; row: number | null; src: RowSource },
+  pts: [number, number][], p: { name?: string | null; nameTh?: string | null; cls?: string; row: number | null; src: RowSource },
 ): Road {
   const coords = pts.map(ll);
   const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1]);
   return {
     id: nextId++,
-    props: { name: p.name ?? null, name_th: null, class: p.cls ?? "residential", row_m: p.row, row_source: p.src, osm_id: nextId, bma_name: null },
+    props: { name: p.name ?? null, name_th: p.nameTh ?? null, class: p.cls ?? "residential", row_m: p.row, row_source: p.src, osm_id: nextId, bma_name: null },
     coords, bbox: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     feature: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } },
   };
@@ -105,6 +105,39 @@ describe("roadLink: synthetic road sets", () => {
     expect(roadLink(a, [a, b, mw, svc], 10).status).toBe("not-connected");
   });
 
+  it("unknown: the other road is wide only by its class default (16 m tertiary); a measured road elsewhere wins", () => {
+    const [a, b] = soi();
+    const guessed = way([[-400, 300], [0, 300], [400, 300]], { name: "Road G", cls: "tertiary", row: 16, src: "class_default" });
+    const r = roadLink(a, [a, b, guessed], 10);
+    expect(r.status).toBe("unknown");
+    expect(r.via).toBeUndefined();
+    expect(r.reason).toMatch(/Road G.*class default/);
+    const measured = way([[0, 0], [300, 0]], { name: "Road M", cls: "tertiary", row: 14, src: "bma" });
+    expect(roadLink(a, [a, b, guessed, measured], 10)).toMatchObject({ status: "connected", via: { name: "Road M", rowM: 14 } });
+  });
+
+  it("a class-default way of the same road is not walked as a definite width either", () => {
+    const [a] = soi();
+    const sameGuess = way([[0, 150], [0, 300]], { name: "Soi A", cls: "tertiary", row: 16, src: "class_default" });
+    const main = way([[-400, 300], [0, 300], [400, 300]], { name: "Main Rd", cls: "primary", row: 30, src: "bma" });
+    expect(roadLink(a, [a, sameGuess, main], 10).status).toBe("unknown");
+  });
+
+  it("unclear names: an English-only way meeting a Thai-only way may be one road, so the link is unknown, not connected", () => {
+    const a = way([[0, 0], [0, 150]], { name: "Soi K", row: 12, src: "bma" });
+    const th = way([[0, 150], [0, 300]], { nameTh: "ซอยเค", row: 12, src: "bma" });
+    const r = roadLink(a, [a, th], 10);
+    expect(r.status).toBe("unknown");
+    expect(r.reason).toMatch(/ซอยเค may be Soi K under another name/);
+    // It is also walked on as the same road: past it, a measured 30 m road with a comparable name is a definite join.
+    const main = way([[-400, 300], [0, 300], [400, 300]], { name: "Main Rd", nameTh: "ถนนเมน", cls: "primary", row: 30, src: "bma" });
+    expect(roadLink(a, [a, th, main], 10)).toMatchObject({ status: "connected", via: { name: "Main Rd" } });
+    // A Thai name on both sides that differs is a different road.
+    const both = way([[0, 0], [0, 150]], { name: "Soi K", nameTh: "ซอยเค", row: 12, src: "bma" });
+    const other = way([[0, 150], [0, 300]], { nameTh: "ซอยแอล", row: 12, src: "bma" });
+    expect(roadLink(both, [both, other], 10)).toMatchObject({ status: "connected", via: { name: "ซอยแอล" } });
+  });
+
   it("an unnamed way counts as the road it is reached from, so it is walked, not taken as the other road", () => {
     const [a, b] = soi();
     const unnamed = way([[0, 300], [0, 450]], { row: 12, src: "bma" });
@@ -143,4 +176,23 @@ describe("roadLink: presets on the baked roads", () => {
       else expect([link.row10.status, link.row18.status]).toEqual(["connected", "connected"]);
     });
   }
+});
+
+// D-B14's real case: Soi Sawali (On Nut) is mapped with a class-default 8 m; even typed as 12 m it only meets roads
+// measured narrower than 10 m, so the link is "not-connected" and a high-rise there fails the gate.
+describe("roadLink: Soi Sawali on the baked roads", () => {
+  const set = parseRoads(JSON.parse(roadsRaw));
+  const sawali = set.roads.filter((r) => r.props.name === "Soi Sawali");
+  it("typed 12 m: not connected at 10 m, and the gate fails with that reason", () => {
+    expect(sawali.length).toBeGreaterThan(0);
+    for (const r of sawali) {
+      const link = roadLink(r, set.roads, 10, 12, set.boxes);
+      expect(link.status).toBe("not-connected");
+      const g = highRiseGate({ frontageM: 20, rowM: 12, gfaM2: 20_000, link });
+      expect(g.allowed).toBe(false);
+      expect(g.reason).toMatch(/does not run on at ≥ 10 m to another public road/);
+      // Without the link the same site passes, as it did before D-B14.
+      expect(highRiseGate({ frontageM: 20, rowM: 12, gfaM2: 20_000 }).allowed).toBe(true);
+    }
+  });
 });

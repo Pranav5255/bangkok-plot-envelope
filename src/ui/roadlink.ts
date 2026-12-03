@@ -4,10 +4,13 @@
 //
 // Graph rule: two ways connect where they share a vertex (within JOIN_TOL_M). From the frontage way the walk goes on
 // through ways of the SAME road (a shared name / name_th / bma_name; an unnamed way counts as the road it was reached
-// from) whose ROW ≥ minRowM. It succeeds at a way of a DIFFERENT road whose ROW ≥ minRowM.
+// from) whose ROW ≥ minRowM. It succeeds at a way of a DIFFERENT road (a name of a kind both ways carry differs) whose
+// ROW ≥ minRowM.
 // Honesty about data:
-//  - a way whose ROW is a class default below minRowM is not a definite break: its real width is not known, so a path
-//    through it (or ending on it) gives "unknown", never "not-connected";
+//  - a way whose ROW is a class default is not a measurement either way: below minRowM it is not a definite break,
+//    and at or above it not a definite pass, so a path through it (or ending on it) gives "unknown";
+//  - a way whose names cannot be compared with the frontage road's (English only vs Thai only) may be the same road:
+//    it is walked on, and taken as the other road only as an "unknown";
 //  - a walked way that runs past the baked data boxes may join roads that are not in the data: "unknown";
 //  - "not-connected" only when no such path exists: every way out is a measured width below minRowM, or a dead end.
 // Motorways, expressways and their links (NO_ACCESS_CLASSES) are never walked. Service ways (driveways, parking
@@ -72,9 +75,19 @@ function graphOf(roads: Road[]): Graph {
 }
 
 const norm = (s: string | null) => (s ? s.normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase() : "");
-/** Every name a way carries; [] = unnamed. */
-const namesOf = (r: Road): string[] => [r.props.name, r.props.name_th, r.props.bma_name].map(norm).filter(Boolean);
-const sameRoad = (a: string[], b: string[]) => a.some((x) => b.includes(x));
+/** A way's names by kind (English, Thai, registry); "" = not set. */
+type Names = [string, string, string];
+const namesOf = (r: Road): Names => [norm(r.props.name), norm(r.props.name_th), norm(r.props.bma_name)];
+const unnamed = (n: Names) => n.every((x) => !x);
+/**
+ * "same": some name matches (any kind against any kind). "different": no match, and at least one kind is set on both
+ * (so a mismatch there means another road). "unclear": no match and no kind in common, e.g. one way has only an
+ * English name and the other only a Thai one; they may be one road written two ways.
+ */
+function compareNames(a: Names, b: Names): "same" | "different" | "unclear" {
+  if (a.some((x) => x && b.includes(x))) return "same";
+  return a.some((x, i) => x && b[i]) ? "different" : "unclear";
+}
 
 /** Short label for reasons: English name, else Thai, else the registry name, else the OSM class. */
 export function linkLabel(r: Road): string {
@@ -86,10 +99,14 @@ const excluded = (r: Road) => NO_ACCESS_CLASSES.has(r.props.class) || (r.props.c
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-/** "yes": ROW ≥ min; "maybe": a class default (or no width) below min, real width unknown; "no": measured below min. */
-function widthAt(r: Road, rowM: number | null, min: number): "yes" | "maybe" | "no" {
-  if (rowM != null && rowM >= min) return "yes";
-  return rowM == null || r.props.row_source === "class_default" ? "maybe" : "no";
+/**
+ * "yes": a measured (registry / lanes) or typed ROW ≥ min; "maybe": the width is a class default (above or below
+ * min) or missing, so the real width is not known; "no": measured below min. `typed` = the user's typed width.
+ */
+function widthAt(r: Road, rowM: number | null, min: number, typed = false): "yes" | "maybe" | "no" {
+  if (rowM == null) return "maybe";
+  if (!typed && r.props.row_source === "class_default") return "maybe";
+  return rowM >= min ? "yes" : "no";
 }
 
 function outsideBoxes(r: Road, boxes: BakeBox[] | null | undefined): boolean {
@@ -145,8 +162,10 @@ function walk(frontage: Road, roads: Road[], minRowM: number, frontageRowOverrid
   const parent = new Map<number, number>();
   // via = the target way (null when the best "path" is a way leaving the data); at = the walked way it is reached from.
   const best: { key: number; via: number | null; at: number; leaveNote?: string } = { key: Infinity, via: null, at: start };
-  const consider = (k: number, via: number | null, at: number, leaveNote?: string) => {
-    if (k < best.key) Object.assign(best, { key: k, via, at, leaveNote });
+  const consider = (k: number, via: number | null, at: number, leaveNote?: string): boolean => {
+    if (k >= best.key) return false;
+    Object.assign(best, { key: k, via, at, leaveNote });
+    return true;
   };
   const open = new Set<number>([start]);
   const done = new Set<number>();
@@ -162,18 +181,22 @@ function walk(frontage: Road, roads: Road[], minRowM: number, frontageRowOverrid
     for (const v of g.adj[w]) {
       const vr = roads[v];
       if (excluded(vr) || done.has(v)) continue;
-      const width = widthAt(vr, rowOf(v), minRowM);
+      const width = widthAt(vr, rowOf(v), minRowM, v === start && frontageRowOverride != null);
       if (width === "no") continue;
       const step = width === "maybe" ? UNVERIFIED : 0;
       const stepNote = width === "maybe"
         ? `the width of ${linkLabel(vr)} (${vr.props.row_m != null ? `${fmt(vr.props.row_m)} m, ` : ""}${vr.props.class}) is a class default, not a measurement; check it`
         : null;
       const names = namesOf(vr);
-      if (names.length > 0 && !sameRoad(F, names)) {
-        // A different public road with ROW ≥ min (or possibly so): a target.
-        note.set(-1 - v, stepNote);
-        consider(kOut + step, v, w);
-        continue;
+      const same = unnamed(names) ? "same" : compareNames(F, names);
+      if (same !== "same") {
+        // A different public road with ROW ≥ min (or possibly so): a target. When the names cannot be compared it may
+        // be the frontage road itself, so it is only an unverified target, and it is also walked on below.
+        const unclear = same === "unclear"
+          ? `${linkLabel(vr)} may be ${fLabel} under another name (the names are in different languages); check it`
+          : null;
+        if (consider(kOut + step + (unclear ? UNVERIFIED : 0), v, w)) note.set(-1 - v, [stepNote, unclear].filter(Boolean).join("; ") || null);
+        if (!unclear) continue;
       }
       // The same road (or an unnamed way, taken as the road it is reached from): walk on.
       const k = kOut + step;
@@ -205,8 +228,7 @@ function walk(frontage: Road, roads: Road[], minRowM: number, frontageRowOverrid
   if (b.key < UNVERIFIED && b.via !== null) {
     const vr = roads[b.via];
     const rowM = vr.props.row_m!;
-    const est = vr.props.row_source === "class_default" ? " (a class-default width, an estimate)" : "";
-    return { status: "connected", via: { name: linkLabel(vr), rowM }, reason: `joins ${linkLabel(vr)}, ROW ${fmt(rowM)} m${est}` };
+    return { status: "connected", via: { name: linkLabel(vr), rowM }, reason: `joins ${linkLabel(vr)}, ROW ${fmt(rowM)} m` };
   }
   return { status: "unknown", reason: [...new Set(notes)].join("; ") };
 }
