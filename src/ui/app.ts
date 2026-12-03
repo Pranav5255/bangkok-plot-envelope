@@ -521,6 +521,18 @@ export function boot() {
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
+  // D-B22: backstop for panel collapse/expand. A heavy 3D frame can delay the CSS transition past the transitionend /
+  // timeout callback, so also resize once the map box has stopped changing size for 120 ms.
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSize = "";
+  new ResizeObserver(() => {
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => {
+      const key = `${mapEl.clientWidth}x${mapEl.clientHeight}`;
+      const c = map.getCanvas();
+      if (key !== lastSize || Math.round(c.clientWidth) !== mapEl.clientWidth || Math.round(c.clientHeight) !== mapEl.clientHeight) { lastSize = key; map.resize(); }
+    }, 120);
+  }).observe(mapEl);
   let drawer: PlotDrawer | null = null;
   let measure: MeasureTool | null = null;
   let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are

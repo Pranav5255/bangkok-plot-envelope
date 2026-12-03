@@ -53,7 +53,7 @@ export function makeRegion(el: HTMLElement, kind: RegionKind, title: string, onC
     if (o === open) return;
     open = o;
     paint();
-    afterResize(shell ?? el, onChange);
+    afterResize(kind === "dock" || !shell ? el : shell, onChange);
   };
   toggle.addEventListener("click", () => setOpen(!open));
   narrow.addEventListener("change", paint);
@@ -61,13 +61,18 @@ export function makeRegion(el: HTMLElement, kind: RegionKind, title: string, onC
   return { el, head, body, toggle, isOpen: () => open, setOpen };
 }
 
-/** Calls `fn` once when the frame's size transition ends, or after 320 ms if no transition runs (reduced motion). */
+/**
+ * Calls `fn` when the frame's own size transition ends (events bubbling up from children are ignored), and once more
+ * at 350 ms in any case, so the map always ends at the final size (reduced motion, interrupted transitions).
+ */
 export function afterResize(target: HTMLElement, fn: () => void) {
-  let done = false;
-  const finish = () => { if (done) return; done = true; target.removeEventListener("transitionend", onEnd); fn(); };
-  const onEnd = (e: TransitionEvent) => { if (/grid-template|height|width/.test(e.propertyName)) finish(); };
+  const onEnd = (e: TransitionEvent) => {
+    if (e.target !== target || !/grid-template|height|flex-basis/.test(e.propertyName)) return;
+    target.removeEventListener("transitionend", onEnd);
+    fn();
+  };
   target.addEventListener("transitionend", onEnd);
-  setTimeout(finish, 320);
+  setTimeout(() => { target.removeEventListener("transitionend", onEnd); fn(); }, 350);
 }
 
 /**

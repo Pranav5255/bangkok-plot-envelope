@@ -87,9 +87,11 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 
 - **Drawing aids.** While drawing, a live ruler shows the edge length at the pointer; Backspace or Ctrl/Cmd+Z undoes a corner, and after closing Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo and redo corner drags (Undo button beside Draw plot).
 
-The Result card leads with a plain-English sentence and a pass/flag verdict; jargon has hover glosses and the long rule and check lists are collapsible (D-B20).
+- **Layout (D-B22).** Top bar: Draw/Redraw, Undo, three example plots, Measure, Print report, Share. Left: plot, building type, town plan, road and the yield assumptions. Centre: the 3D map, with the Result card floating at its top-left (a plain-English sentence, a pass/flag verdict, and max floor area, FAR and max height). Right: the allowed envelope and the rules for this plot, one compact row each; click a rule for its source and notes. Under the map: Design A and Design B checklists side by side and the comparison table; click a design's header to show it in 3D, hover or tap a check for its required and actual values.
+- **Every panel collapses.** The ⟨ ⟩ ▾ buttons on the left panel, the right panel and the designs dock, and the – on the Result card, give the space to the map. Everything starts open on every visit.
+- **Phones (under 900 px).** The map and Result card stay pinned at the top; inputs, rules, designs and the comparison follow in one scrolling list, with a jump bar.
 
-The top card restates the core's result for the current plot.
+The Result card only restates the core's result for the current plot; jargon has hover glosses (D-B20).
 
 ## Limits
 
