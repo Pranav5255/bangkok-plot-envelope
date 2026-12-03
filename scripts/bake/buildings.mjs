@@ -26,8 +26,8 @@ async function latestRelease() {
 
 // Globbing all ~512 building files over S3 was too slow (killed after 15 min on 2026-12-03), so use the
 // STAC item bboxes to pick only the parquet files that intersect the boxes.
-async function filesForBoxes(release) {
-  const col = await (await fetch(`https://stac.overturemaps.org/${release}/buildings/building/collection.json`, { signal: AbortSignal.timeout(60000) })).json();
+async function filesForBoxes(release, type = "building") {
+  const col = await (await fetch(`https://stac.overturemaps.org/${release}/buildings/${type}/collection.json`, { signal: AbortSignal.timeout(60000) })).json();
   const items = col.links.filter((l) => l.rel === "item").map((l) => l.href);
   const hits = [];
   for (let i = 0; i < items.length; i += 32) {
@@ -37,8 +37,38 @@ async function filesForBoxes(release) {
       if (BOXES.some((b) => w <= b.east && e >= b.west && s <= b.north && n >= b.south)) hits.push(it.assets.aws.alternate?.s3?.href || it.assets.aws.href);
     }
   }
-  if (!hits.length) throw new Error("no Overture building files intersect the boxes");
+  if (!hits.length) throw new Error(`no Overture ${type} files intersect the boxes`);
   return hits;
+}
+
+async function readParts(con, release, rows, where) {
+  const files = await filesForBoxes(release, "building_part");
+  console.log(`buildings: ${files.length} building_part parquet file(s) intersect the boxes`);
+  const fileList = files.map((f) => `'${f}'`).join(",");
+  await con.run(`CREATE TABLE b (id VARCHAR, geom GEOMETRY)`);
+  const ins = await con.prepare(`INSERT INTO b VALUES ($1, ST_GeomFromGeoJSON($2))`);
+  for (const r of rows) { ins.bindVarchar(1, r.id); ins.bindVarchar(2, r.g); await ins.run(); }
+  await con.run(`CREATE TABLE p AS SELECT id, height, num_floors, ST_MakeValid(geometry) AS geom
+    FROM read_parquet([${fileList}], filename=false, hive_partitioning=0) WHERE ${where}`);
+  const res = await con.runAndReadAll(`SELECT b.id AS bid, p.height, p.num_floors FROM b JOIN p ON ST_Intersects(b.geom, p.geom)
+    WHERE ST_Contains(b.geom, ST_Centroid(p.geom)) OR ST_Area(ST_Intersection(b.geom, p.geom)) >= 0.5 * ST_Area(p.geom)`);
+  const out = new Map();
+  for (const x of res.getRowObjectsJS()) {
+    const h = Math.max(x.height > 0 ? x.height : 0, x.num_floors > 0 ? x.num_floors * M_PER_LEVEL : 0);
+    if (!(h > 0)) continue;
+    const cur = out.get(x.bid) || { height_m: 0, n: 0 };
+    cur.n++; if (h > cur.height_m) cur.height_m = h;
+    out.set(x.bid, cur);
+  }
+  console.log(`buildings: ${out.size} footprints have a building_part with a height`);
+  return out;
+}
+
+function reportParts(changes, skipped) {
+  console.log(`buildings: ${changes.length} heights taken from building_part; ${skipped.length} skipped (part > 2x GOB p90)`);
+  const top = [...changes].sort((a, b) => (b.next - b.old) - (a.next - a.old)).slice(0, 10);
+  for (const c of top) console.log(`  change ${c.id}: ${c.old} -> ${c.next} m (was ${c.old_source})`);
+  for (const s of skipped) console.log(`  skipped ${s.id}: ${s.old} m, part ${s.part} m, gob ${s.gob} m`);
 }
 
 export async function bakeBuildings() {
@@ -60,6 +90,10 @@ export async function bakeBuildings() {
   const rows = reader.getRowObjectsJS();
   console.log(`buildings: ${rows.length} rows in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 
+  // D-B15: building parts (type=building_part) of the same release and boxes. A part belongs to a building when
+  // its centroid is inside the footprint or at least half of the part lies inside it.
+  const partHeights = await readParts(con, release, rows, where);
+
   // One GOB 2.5D sampler per box; a building uses the box that contains its bbox centre.
   const samplers = {};
   for (const b of BOXES) samplers[b.name] = await gobSampler(b);
@@ -71,6 +105,7 @@ export async function bakeBuildings() {
   };
 
   const features = [];
+  const partChanges = [], partSkipped = [];
   for (const r of rows) {
     const geometry = roundCoords(JSON.parse(r.g), 7);
     if (geometry.type !== "Polygon" && geometry.type !== "MultiPolygon") continue;
@@ -92,10 +127,22 @@ export async function bakeBuildings() {
       gob_m: gob ? Math.round(gob.height_m * 10) / 10 : null,
     };
     if (gob?.capped) props.gob_capped = true;
+    const part = partHeights.get(r.id);
+    if (part && (height_source === GOB_META.id || height_source === "estimate")) {
+      // Sanity: a part more than 2x the footprint's GOB sample is not applied (D-B15); it is listed instead.
+      if (gob && part.height_m > 2 * gob.height_m) partSkipped.push({ id: r.id, old: height_m, part: part.height_m, gob: gob.height_m });
+      else {
+        partChanges.push({ id: r.id, old: props.height_m, old_source: height_source, next: Math.round(part.height_m * 10) / 10 });
+        props.height_m = Math.round(part.height_m * 10) / 10;
+        props.height_source = "overture_part";
+        props.parts = part.n;
+      }
+    }
     features.push({ type: "Feature", geometry, properties: props });
   }
+  reportParts(partChanges, partSkipped);
   const meta = {
-    source: `Overture Maps Foundation, buildings theme, release ${release} (${src}); heights: recorded > num_floors x ${M_PER_LEVEL} m > ${GOB_META.source} > class default`,
+    source: `Overture Maps Foundation, buildings theme, release ${release} (${src}); heights: recorded > num_floors x ${M_PER_LEVEL} m > tallest Overture building_part inside the footprint > ${GOB_META.source} > class default`,
     fetched: today(),
     licence: `Footprints: ODbL 1.0 (OpenStreetMap-derived) / CDLA-Permissive 2.0 (other sources); © OpenStreetMap contributors, Overture Maps Foundation. Heights "${GOB_META.id}": ${GOB_META.licence}`,
     release,
@@ -104,6 +151,7 @@ export async function bakeBuildings() {
       recorded: "Overture height (OSM height tag)",
       levels: `Overture num_floors x ${M_PER_LEVEL} m`,
       [GOB_META.id]: `${GOB_META.source}; ${GOB_META.statistic}; values clip at ${GOB_META.cap_m} m (gob_capped: true when >= 95 m)`,
+      overture_part: `Overture building_part height, or num_floors x ${M_PER_LEVEL} m, tallest part inside the footprint; only replaces ${GOB_META.id} and estimate heights (D-B15)`,
       estimate: "class default (see DATA.md)",
     },
   };
