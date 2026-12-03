@@ -1,5 +1,5 @@
 // Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
-import { plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan, type Rule } from "../core";
+import { MAX_ROW_M, MIN_ROW_M, plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan, type Rule } from "../core";
 import { BUILDINGS_CREDIT, ESTIMATED_COLOUR, MEASURED_COLOUR } from "./buildings3d";
 import { RulesSection } from "./rules";
 import type { RoadProps } from "./data";
@@ -86,6 +86,18 @@ export const BINDING: Record<string, string> = {
 };
 const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const fmtM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+export type WidthParse = { kind: "empty" } | { kind: "ok"; value: number } | { kind: "error"; message: string };
+/** Road-width input rules (D-B12): the bounds are the core's own MIN_ROW_M..MAX_ROW_M. */
+export function parseWidthInput(raw: string): WidthParse {
+  const t = raw.trim();
+  if (t === "") return { kind: "empty" };
+  const v = Number(t);
+  if (!Number.isFinite(v) || v < MIN_ROW_M || v > MAX_ROW_M) {
+    return { kind: "error", message: `Right-of-way must be between ${MIN_ROW_M} and ${MAX_ROW_M} m. The value was not applied.` };
+  }
+  return { kind: "ok", value: v };
+}
 
 const fmt1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtWah = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -176,21 +188,21 @@ export class Panel {
     this.roadWidth = h("span", { class: "row-w", "data-testid": "road-width" });
     this.roadSource = h("span", { class: "row-src", "data-testid": "road-width-source" });
     this.widthInput = h("input", {
-      type: "number", min: "1", step: "0.5", inputmode: "decimal", id: "road-width-input", "data-testid": "road-width-input",
+      type: "number", min: String(MIN_ROW_M), max: String(MAX_ROW_M), step: "0.5", inputmode: "decimal", id: "road-width-input", "data-testid": "road-width-input",
       placeholder: "e.g. 12",
     }) as HTMLInputElement;
     this.widthMsg = h("p", { class: "alert", role: "alert", hidden: "" });
     const apply = () => {
-      const raw = this.widthInput.value.trim();
-      if (raw === "") { this.widthMsg.hidden = true; handlers.onWidth(null); return; }
-      const v = Number(raw);
-      if (!Number.isFinite(v) || v <= 0) {
+      const p = parseWidthInput(this.widthInput.value);
+      if (p.kind === "error") {
         this.widthMsg.hidden = false;
-        this.widthMsg.textContent = "Type a right-of-way width in metres, greater than 0. The value was not applied.";
+        this.widthMsg.textContent = p.message;
+        this.widthInput.setAttribute("aria-invalid", "true");
         return;
       }
       this.widthMsg.hidden = true;
-      handlers.onWidth(v);
+      this.widthInput.removeAttribute("aria-invalid");
+      handlers.onWidth(p.kind === "ok" ? p.value : null);
     };
     this.widthInput.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
     this.widthInput.addEventListener("change", apply);
@@ -362,7 +374,8 @@ export class Panel {
       this.roadSource.textContent = "";
     } else {
       this.roadName.textContent = r.name ?? "—";
-      this.roadWidth.textContent = r.rowM != null ? `${fmtM.format(r.rowM)} m right-of-way` : "width unknown";
+      this.roadWidth.textContent = r.override != null ? `${String(r.override)} m right-of-way (typed)`
+        : r.rowM != null ? `${fmtM.format(r.rowM)} m right-of-way` : "width unknown";
       this.roadSource.textContent = r.source ?? "no source";
     }
     this.conflict.hidden = !r.conflictRows;
@@ -387,7 +400,7 @@ export class Panel {
     // Keep what the user is typing, unless the override changed underneath it (applied, or cleared by a new plot).
     if (document.activeElement !== this.widthInput || r.override !== this.shownOverride) {
       this.widthInput.value = r.override != null ? String(r.override) : "";
-      if (r.override !== this.shownOverride) this.widthMsg.hidden = true;
+      if (r.override !== this.shownOverride) { this.widthMsg.hidden = true; this.widthInput.removeAttribute("aria-invalid"); }
     }
     this.shownOverride = r.override;
 

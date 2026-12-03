@@ -236,3 +236,9 @@ AUDIT-5 CRITICAL: a road-width override of 1,000,000 m gave a 1,200 m tall envel
 - Kept: 0 ≤ W ≤ 100 behaves exactly as before. `MIN_ROW_M` = 3 is exported for the UI but the core does not enforce it: a 0 < W < 3 road is still computed (the setback and plane formulas are defined there, and oracles may use small values), so judging it is left to the UI.
 - Why 100: Bangkok public roads are about 4-80 m wide, so 100 m leaves headroom while capping the tallest plane at about 2 × (100 + setback + plot depth).
 - The UI is expected to show an input error for a width outside 3-100 m (Lane B, `panel.ts`); it reads the exported constants `MIN_ROW_M` and `MAX_ROW_M`. Tests: `src/core/roadwidth.test.ts`.
+
+## D-B12: road-width input bounds, unrounded override display, narrow-screen stacking
+AUDIT-5: a 1,000,000 m override was accepted, 0 and -5 were silently ignored while the input still showed them, and 15.99 showed as "16 m" while the <16 m condo cap applied.
+- The input accepts 3 to 100 m, read from the core's `MIN_ROW_M` and `MAX_ROW_M` (D-A09), not hard-coded. `parseWidthInput` returns empty (clears the override), ok (the exact typed number) or error. An error shows in the existing alert, keeps the typed text, sets `aria-invalid` and does not call `onWidth`, so the scene keeps the last applied width.
+- An active override is shown as typed ("15.99 m right-of-way (typed)"). Registry values keep the one-decimal format.
+- Below 800 px wide the layout stacks: map on top (55%, at least 240 px), panel below (45%). Rules at 1280 and 1440 wide and the print block are unchanged.
