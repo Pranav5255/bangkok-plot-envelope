@@ -41,6 +41,7 @@ interface State {
   dataError: string | null;
   mapNote: string | null;
   drawing: boolean;
+  canUndo: boolean;
   // Road and envelope (B02, D-13)
   roads: RoadSet | null;
   platforms: Platform[] | null;
@@ -114,7 +115,7 @@ export function boot() {
 
   const s: State = {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
-    lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
+    lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false, canUndo: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     rowOverrideM: null, blankEdges: [], rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
@@ -193,6 +194,7 @@ export function boot() {
     dataError: [s.dataError, roadError, s.buildingsFailed ? BUILDINGS_ERROR : null].filter(Boolean).join(" ") || null,
     mapNote: s.mapNote,
     drawing: s.drawing,
+    canUndo: s.canUndo,
     road: roadView(),
     envelope: s.envelope,
     rules: s.rules,
@@ -472,6 +474,7 @@ export function boot() {
   }
 
   const panel = new Panel(panelEl, {
+    onUndo: () => drawer?.undo(),
     onDraw: () => { measure?.stop(); if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
@@ -518,7 +521,7 @@ export function boot() {
     drawer = new PlotDrawer(
       map,
       (ring, phase: ChangePhase) => {
-        plotChanged(ring, phase === "drawn");
+        plotChanged(ring.length ? ring : null, phase === "drawn"); // [] = undo back to an open drawing (D-B21)
         if (phase === "drawn") s.tilt = "ease";
         s.dragging = phase === "drag";
         recompute();
@@ -526,6 +529,7 @@ export function boot() {
       },
       (drawing) => { s.drawing = drawing; render(); },
     );
+    drawer.onHistory = (can) => { if (can !== s.canUndo) { s.canUndo = can; render(); } };
     measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); });
     drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);

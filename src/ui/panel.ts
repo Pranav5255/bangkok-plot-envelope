@@ -21,6 +21,7 @@ export interface PanelView {
   dataError: string | null;
   mapNote: string | null;
   drawing: boolean;
+  canUndo: boolean; // something to undo while drawing or after the plot is closed (D-B21)
   road: RoadView | null; // null: no valid single-zone plot, so no road is looked up
   envelope: Envelope | null;
   rules: Rule[];
@@ -66,6 +67,7 @@ export interface RoadView {
 
 export interface PanelHandlers {
   onDraw: () => void;
+  onUndo: () => void;
   onShare: () => string | null; // the share link for the current state, null with no plot
   onType: (t: BuildingType) => void;
   onPlan: (p: Plan) => void;
@@ -134,6 +136,7 @@ export class Panel {
   private legendDate: HTMLElement;
   private legendHidden: HTMLElement;
   private drawBtn: HTMLButtonElement;
+  private undoBtn: HTMLButtonElement;
   private shareBtn: HTMLButtonElement;
   private shareInput: HTMLInputElement;
   private shareStatus: HTMLElement;
@@ -171,6 +174,10 @@ export class Panel {
     this.onBlankWall = handlers.onBlankWall;
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
     this.drawBtn.addEventListener("click", handlers.onDraw);
+    const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+    this.undoBtn = h("button", { type: "button", class: "btn", "data-testid": "draw-undo", title: `Undo (${mac ? "⌘Z" : "Ctrl+Z"}); redo with ${mac ? "⌘⇧Z" : "Ctrl+Shift+Z"}` }, "Undo") as HTMLButtonElement;
+    this.undoBtn.disabled = true;
+    this.undoBtn.addEventListener("click", handlers.onUndo);
     this.status = h("p", { class: "status", role: "status", hidden: "" });
 
     this.typeSel = h("select", { "data-testid": "type-select", id: "type-select" },
@@ -287,8 +294,8 @@ export class Panel {
         h("div", { class: "title-row" }, h("h1", {}, "What can I build here?"), this.printBtn),
         h("p", { class: "muted" }, "Draw a plot in Bangkok (On Nut / Phrom Phong) to see what you may build: rules with legal sources, the 3D allowed envelope, and two concept designs.")),
       h("section", { class: "card headline", "data-testid": "headline-card" }, h("h2", {}, "Result"), this.headline),
-      h("section", { class: "card" }, this.drawBtn,
-        h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
+      h("section", { class: "card" }, h("div", { class: "draw-row" }, this.drawBtn, this.undoBtn),
+        h("p", { class: "hint" }, "Click once per corner — the ruler shows the edge length. Click the first corner to close. Backspace or Ctrl+Z undoes a corner; Esc cancels."),
         this.status),
       h("section", { class: "card" }, h("h2", {}, "Example plots"), h("p", { class: "hint" }, "New here? Start with an example."), presetList),
       h("section", { class: "card" }, this.shareBtn, this.shareInput, this.shareStatus),
@@ -314,6 +321,7 @@ export class Panel {
     this.printBtn.disabled = !(v.hasPlot && !v.invalidReason && v.site?.kind === "one");
     this.drawBtn.textContent = v.drawing ? "Drawing… (Esc to cancel)" : v.hasPlot ? "Redraw plot" : "Draw plot";
     this.drawBtn.disabled = v.drawing;
+    this.undoBtn.disabled = !v.canUndo;
     this.shareBtn.disabled = !v.hasPlot;
     this.shareBtn.title = v.hasPlot ? "" : "Draw a plot first";
     this.planSel.value = v.plan;
