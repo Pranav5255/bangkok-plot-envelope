@@ -21,6 +21,10 @@ export function createMap(container: HTMLElement, onError: (msg: string) => void
   const map = new MlMap({
     container,
     style: STYLE_URL,
+    // D-B19: the basemap's highway-shield layers (US and route-number shields) have filters that read a null
+    // ref_length in Bangkok tiles, so MapLibre logs a type warning per layer in the console. No shield shows in our
+    // areas anyway; drop them before the style is committed.
+    transformStyle: (_prev, next) => ({ ...next, layers: next.layers.filter((l) => !/shield/i.test(l.id)) }),
     center: ON_NUT,
     zoom: 16,
     pitch: 0,
