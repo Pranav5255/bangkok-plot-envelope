@@ -98,7 +98,8 @@ export function highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number
   const why: string[] = [];
   if (!okFront) why.push(`road frontage ${fmt(a.frontageM)} m is under 12 m`);
   if (!okRow) why.push(`the road's right-of-way ${fmt(a.rowM)} m is under ${needRow} m (required for ${tier})`);
-  if (!okLink) why.push(`the road does not run on at ≥ ${needRow} m to another public road ≥ ${needRow} m: ${link!.reason}`);
+  // A road under the tier already fails the gate; the link note would only repeat it.
+  if (!okLink && okRow) why.push(`the road does not run on at ≥ ${needRow} m to another public road ≥ ${needRow} m: ${link!.reason}`);
   return { allowed: false, reason: `High-rise not allowed: ${why.join(" and ")} (MR33 ข้อ 2).` };
 }
 

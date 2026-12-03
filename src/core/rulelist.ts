@@ -112,7 +112,8 @@ export function listRules(ctx: SiteContext): Rule[] {
   // MR33 ข้อ 2 road link at this tier (D-B14); omitted = the title is exactly as before.
   const link = frontageLinkAt(ctx.frontageLink, gateRow);
   const frontOk = frontageM >= 12 && W >= gateRow;
-  const linkNote = !link ? "" : link.status === "connected"
+  // A road under the tier is "not allowed" already; its link note would only repeat it.
+  const linkNote = !link || W < gateRow ? "" : link.status === "connected"
     ? `, joins ${link.via ? `${link.via.name}, ROW ${fmt(link.via.rowM)} m` : "another road"}`
     : link.status === "unknown" ? `, link to another ≥ ${gateRow} m road not verified: ${link.reason}`
     : `, does not reach another ≥ ${gateRow} m road: ${link.reason}`;
