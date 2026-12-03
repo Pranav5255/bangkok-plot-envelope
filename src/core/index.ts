@@ -12,12 +12,13 @@ export {
   signedArea, thaiUnits, usablePlot, validatePlot,
 } from "./geometry";
 export {
-  condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, MAX_ROW_M, MIN_ROW_M, officeTier, officeTierStatus,
+  blankSideSetbackM, condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, heightPlaneMaxM, highRiseGate, isLargeBuilding, MAX_ROW_M, MIN_ROW_M,
+  officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, STATION_RADIUS_M, zoningOpenSpace,
 } from "./rules";
 export type { BuildingSize, TierStatus } from "./rules";
 export { setbackFootprint } from "./offset";
-export { computeEnvelope, TOGGLEABLE_RULES } from "./envelope";
+export { blankEdges, computeEnvelope, TOGGLEABLE_RULES } from "./envelope";
 export type { ToggleableRule } from "./envelope";
 
 export { applicableRules, listRules, ruleOffEffects } from "./rulelist";

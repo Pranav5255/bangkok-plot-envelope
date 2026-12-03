@@ -137,3 +137,8 @@ frontageLinkAt(link: SiteContext["frontageLink"] | undefined, needRow: number): 
 ```
 - `frontageLink` is computed by the UI (`src/ui/roadlink.ts`, `roadLink(frontage, roads, minRowM, frontageRowOverride?, boxes?)`) for both ROW tiers. The gate reads the tier it uses: `"not-connected"` fails it (`allowed: false`, envelope fallback as for any gate failure); `"unknown"` keeps `allowed: true` with `unverified: true`, and the `highrise-gate` check's `pass` is `"flag"`; `"connected"` passes and the check label names the road joined.
 - `getState().ctx.frontageLink` holds the two results the app used.
+
+## Additions (A10, blank side walls; additive, DECISIONS D-A10)
+- `SiteContext.blankWallEdges?: number[]`: plot edges (same index as `roadEdge`) whose wall facing the neighbour is blank. Road edges, repeats and bad indices are ignored; omitted or `[]` gives exactly the results above. Below 23 m such an edge takes `blankSideSetbackM(H)` (1 m for H ≤ 15, 2 m for 15 < H < 23; BKK ข้อ 55, MR55 ข้อ 50 ¶2) instead of `sideSetbackM(H)`; a high-rise keeps 6 m. The "Envelope semantics" line "Façades are assumed to have openings" still holds for every edge not listed.
+- New helpers in `index.ts`: `blankSideSetbackM(heightM)`, `blankEdges(ctx, n)`. New rule id `blank-side-setback` (listed only when a blank edge is set; also an `Envelope.binding` id when the ≤ 15 m class wins and stops at 15 m). With blank edges below 23 m, the `side-setback` check reports every side edge in its label and passes only if each meets its own value.
+- UI: `blank-wall-<edge>` checkboxes (one per non-road edge, in the Road card), `report-blank-walls` (in `report-zone`, only when set). The share token carries `bw` ("1.3"). `window.__app.setBlankWall(edge, blank)` (optional hook).

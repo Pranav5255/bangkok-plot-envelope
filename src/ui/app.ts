@@ -49,6 +49,7 @@ interface State {
   detectedEdge: number | null; // what findFrontage chose, for the "faces" label
   road: Road | null;
   rowOverrideM: number | null;
+  blankEdges: number[]; // ctx.plot edges the user marked as blank side walls (D-A10); the core ignores road edges
   rowSource: string | null;
   roadNote: string | null;
   station: { name: string; distanceM: number } | null;
@@ -114,7 +115,7 @@ export function boot() {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
-    rowOverrideM: null, rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
+    rowOverrideM: null, blankEdges: [], rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
     designs: [], checks: {}, designsNote: null, origin: null,
     assumptions: { efficiencyPct: Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100, avgUnitM2: DEFAULT_ASSUMPTIONS.avgUnitM2 },
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
@@ -136,6 +137,7 @@ export function boot() {
       override: s.rowOverrideM,
       edges: plot.map((p, i) => Math.hypot(plot[(i + 1) % plot.length][0] - p[0], plot[(i + 1) % plot.length][1] - p[1])),
       roadEdge: s.roadEdge,
+      blankEdges: s.blankEdges,
       detectedEdge: s.detectedEdge,
       detectedName: s.detectedEdge != null && s.road && s.detectedEdge === s.roadEdge ? roadLabel(s.road.props) : null,
       note: s.roadNote,
@@ -152,6 +154,7 @@ export function boot() {
       plot: s.ctx?.plot ?? null, invalidReason: s.invalidReason, plan: s.plan,
       zoneCode: s.site?.kind === "one" ? s.site.code : null,
       roadName: rv?.name ?? null, roadRowM: rv?.rowM ?? null, roadSource: rv?.source ?? null,
+      blankEdges: s.roadEdge != null ? s.blankEdges.filter((e) => e !== s.roadEdge) : [],
       type: s.type, rules: s.rules, disabledRules: s.disabledRules, envelope: s.envelope, designs: s.designs, checks: s.checks, assumptions: s.assumptions,
     };
   };
@@ -238,6 +241,7 @@ export function boot() {
       width: s.rowOverrideM,
       type: s.type,
       plan: s.plan,
+      blank: s.blankEdges.length ? [...s.blankEdges] : null,
     });
   }
 
@@ -361,6 +365,7 @@ export function boot() {
         roadRowM: null,
         stationDistanceM: null,
         disabledRules: [...s.disabledRules],
+        ...(s.blankEdges.length ? { blankWallEdges: [...s.blankEdges] } : {}), // D-A10: none = the context as before
         assumptions: { efficiency: s.assumptions.efficiencyPct / 100, avgUnitM2: s.assumptions.avgUnitM2 },
       };
       s.ctx = ctx;
@@ -431,6 +436,7 @@ export function boot() {
       s.pickedEdge = null;
     }
     if (fresh || countChanged) s.rowOverrideM = null;
+    if (fresh || countChanged) s.blankEdges = []; // blank walls belong to the edges they were ticked for (D-A10)
     if (!ring || ring.length === 0) s.disabledRules = []; // cleared plot: back to the legal envelope
     s.plot = ring;
   }
@@ -449,6 +455,13 @@ export function boot() {
     s.disabledRules = enabled ? s.disabledRules.filter((x) => x !== id) : [...s.disabledRules, id];
     recompute();
   }
+  /** Marks plot edge `i` (ctx.plot order) as a blank side wall or not (D-A10), and recomputes live. */
+  function setBlankWall(i: number, blank: boolean) {
+    if (!s.ctx || !Number.isInteger(i) || i < 0 || i >= s.ctx.plot.length) return;
+    if (blank === s.blankEdges.includes(i)) return;
+    s.blankEdges = blank ? [...s.blankEdges, i].sort((a, b) => a - b) : s.blankEdges.filter((e) => e !== i);
+    recompute();
+  }
   /** Row style only; the 3D highlight waits for R01. */
   function syncHighlight() {
     panelEl.querySelectorAll<HTMLElement>(".rule.highlight").forEach((e) => e.classList.remove("highlight"));
@@ -463,11 +476,13 @@ export function boot() {
       if (!s.ctx || !Number.isInteger(i) || i < 0 || i >= s.ctx.plot.length) return;
       // A typed width belongs to the edge it was typed for; picking another edge drops it, so no width is carried over.
       if (i !== s.roadEdge) s.rowOverrideM = null;
+      s.blankEdges = s.blankEdges.filter((e) => e !== i); // the road edge has no neighbour wall (D-A10)
       s.edgeUserPicked = true;
       s.pickedEdge = i;
       recompute();
     },
     onWidth: (m) => { s.rowOverrideM = m; recompute(); },
+    onBlankWall: (i, blank) => setBlankWall(i, blank),
     onPreset: (p) => { void loadPlot(p.ring); },
     onRuleToggle: (id, enabled) => setRuleEnabled(id, enabled),
     onRuleHover: (id) => { if (s.highlightRule !== id) { s.highlightRule = id; syncHighlight(); } },
@@ -543,13 +558,14 @@ export function boot() {
    * The one path for a plot set from outside: test hook, preset and URL. Resets the picked edge, typed width and
    * carried-over road (B02 review note 2); `restore` (URL only) then re-applies edge and width. One recompute.
    */
-  async function loadPlot(ring: LngLat[] | null, restore?: { edge: number | null; width: number | null }) {
+  async function loadPlot(ring: LngLat[] | null, restore?: { edge: number | null; width: number | null; blank?: number[] | null }) {
     await ready;
     if (s.plan !== "2556") await loadPlan(s.plan);
     await Promise.all([roadsReady, platformsReady]);
     plotChanged(Array.isArray(ring) ? ring.map((p) => [Number(p?.[0]), Number(p?.[1])] as LngLat) : null, true);
     if (restore?.edge != null && s.plot && restore.edge < s.plot.length) { s.edgeUserPicked = true; s.pickedEdge = restore.edge; }
     if (restore?.width != null) s.rowOverrideM = restore.width;
+    if (restore?.blank && s.plot) s.blankEdges = restore.blank.filter((e) => e < s.plot!.length);
     s.tilt = "jump"; // programmatic: no camera animation, so a following project() call is exact
     s.dragging = false;
     drawer?.setRing(s.plot);
@@ -567,7 +583,7 @@ export function boot() {
   if (s.plan !== "2556" && !fromUrl.plot) void loadPlan(s.plan).then(recompute);
   if (fromUrl.type) s.type = fromUrl.type;
   if (fromUrl.plot) {
-    void loadPlot(fromUrl.plot, { edge: fromUrl.edge, width: fromUrl.width });
+    void loadPlot(fromUrl.plot, { edge: fromUrl.edge, width: fromUrl.width, blank: fromUrl.blank });
   }
 
   const app = {
@@ -583,6 +599,7 @@ export function boot() {
     }),
     setPlot: (ring: LngLat[]) => loadPlot(ring),
     setRuleEnabled,
+    setBlankWall, // D-A10: optional automation hook, same path as the panel checkboxes
     getView: () => {
       const c = map.getCenter();
       return { center: [c.lng, c.lat] as LngLat, zoom: map.getZoom() };

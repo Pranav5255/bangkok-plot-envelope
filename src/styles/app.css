@@ -60,6 +60,12 @@ select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-
 .row-src { color: var(--muted); }
 .station { margin-top: 8px; }
 input[type="number"] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; width: 120px; }
+/* D-A10: blank side wall checkboxes under the road controls */
+.blank-walls { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px 8px; margin: 4px 0 8px; min-width: 0; }
+.blank-walls legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.blank-row { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+.blank-row input { margin-top: 3px; flex: none; }
+.blank-row label { color: var(--ink); }
 input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .env .kv, .headline .kv { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .env .k { color: var(--muted); }
@@ -133,7 +139,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   html, body { height: auto; overflow: visible; background: #fff; }
   .layout, .panel, .map, #app, [data-testid="map"], .maplibregl-map, .maplibregl-canvas-container,
   [data-testid="draw-plot"], [data-testid="type-select"], [data-testid="plan-select"], [data-testid="road-width-input"], [data-testid="road-edge-select"],
-  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"] { display: none !important; }
+  [data-testid="report-print"], [data-testid^="preset-"], [data-testid^="design-tab-"], [data-testid^="assumption-"], [data-testid^="blank-wall-"] { display: none !important; }
   .report { display: block; font-size: 8.5pt; line-height: 1.25; color: #000; }
   .report h1 { font-size: 13pt; margin: 0 0 4pt; }
   .report h2 { font-size: 9pt; margin: 0 0 2pt; color: #000; }

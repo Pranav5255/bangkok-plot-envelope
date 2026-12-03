@@ -29,6 +29,12 @@ export interface SiteContext {
   // reads the tier it uses: "not-connected" fails it, "unknown" passes it with a flag on the checklist, "connected"
   // names the road it joins. Omitted (or malformed) = not checked, exactly as before.
   frontageLink?: { row10: LinkStatus; row18: LinkStatus };
+  // Blank side walls (DECISIONS D-A10): plot edges whose wall facing the neighbour is blank (no windows, doors, vents
+  // or light openings; MR55 ข้อ 1 as amended by MR68). Such an edge takes 1 m (H ≤ 15 m) or 2 m (15 < H < 23 m)
+  // instead of 2 m / 3 m (BKK ข้อ 55; MR55 ข้อ 50 ¶2). No effect on a high-rise or extra-large building (MR33 ข้อ 4:
+  // 6 m all round). Entries that are not an integer in range, a road edge (roadEdge or a used extraRoads edge) or a
+  // repeat are ignored. Omitted or [] = every wall has openings, exactly as before.
+  blankWallEdges?: number[];
 }
 
 /** Result of the MR33 ข้อ 2 road-link walk for one ROW tier (DECISIONS D-B14). */
@@ -51,7 +57,7 @@ export interface ZoneRules {
 export type RuleId =
   | "far" | "osr" | "permeable" | "open-space-bc" | "road-setback" | "side-setback" | "highrise-setback"
   | "highrise-gate" | "height-plane" | "condo-tier" | "office-tier" | "floor-height" | "parking" | "eia"
-  | "lowrise-height";
+  | "lowrise-height" | "blank-side-setback";
 
 export interface RuleSource { instrument: string; article: string; url: string }
 
