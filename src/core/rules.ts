@@ -69,6 +69,25 @@ export function sideSetbackM(heightM: number): number {
   return 6;
 }
 
+/** BKK ข้อ 55: the 1 m all-round open space applies to buildings up to this height; above it, 2 m. */
+export const BLANK_WALL_LOW_M = 15;
+
+/**
+ * Side and rear setback for a BLANK wall facing a neighbour (DECISIONS D-A10). A blank wall (ผนังทึบ, MR55 ข้อ 1 as
+ * amended by MR68) has no windows, doors, vents or light openings; glass block is allowed only ≥ 1.80 m above the
+ * floor and on ≤ 10% of the wall per floor per side.
+ *   MR55 ข้อ 50 ¶2: a wall closer than ข้อ 50(1)(2)'s 2 m / 3 m must be blank and ≥ 0.50 m from the boundary
+ *     (0 m only with the neighbour's written consent and H ≤ 15 m: not modelled).
+ *   BKK ข้อ 55 (stricter in Bangkok, so it binds): open space all round the building ≥ 1 m if H ≤ 15 m, ≥ 2 m if
+ *     H > 15 m (its exception for houses ≤ 300 m², and BKK ข้อ 56, are not modelled).
+ * So: H ≤ 15 → 1 m; 15 < H < 23 → 2 m. H ≥ 23 m is high-rise: MR33 ข้อ 4 asks 6 m on every side, blank or not.
+ */
+export function blankSideSetbackM(heightM: number): number {
+  if (heightM <= BLANK_WALL_LOW_M) return 1;
+  if (heightM < HIGH_RISE_M) return 2;
+  return 6;
+}
+
 /**
  * MR33 ข้อ 2 (mr33.txt:62-69): land for a high-rise / extra-large building needs one side ≥ 12.00 m on a public road
  * with ROW ≥ 10.00 m (GFA ≤ 30,000 m²) or ≥ 18.00 m (GFA > 30,000 m²).

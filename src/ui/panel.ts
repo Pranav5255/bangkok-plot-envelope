@@ -52,6 +52,7 @@ export interface RoadView {
   override: number | null;
   edges: number[]; // edge lengths in metres, ctx.plot order
   roadEdge: number | null;
+  blankEdges: number[]; // edges marked as blank side walls (D-A10)
   detectedEdge: number | null;
   detectedName: string | null;
   note: string | null;
@@ -67,6 +68,7 @@ export interface PanelHandlers {
   onPlan: (p: Plan) => void;
   onEdge: (edge: number) => void;
   onWidth: (rowM: number | null) => void;
+  onBlankWall: (edge: number, blank: boolean) => void; // D-A10
   onPreset: (preset: Preset) => void;
   onRuleToggle: (id: string, enabled: boolean) => void;
   onRuleHover: (id: string | null) => void;
@@ -87,6 +89,7 @@ export const BINDING: Record<string, string> = {
   "highrise-gate": "high-rise gate (road width / frontage)", "height-plane": "height plane (2 × road width)",
   "condo-tier": "condo size tier (road width / station)", "floor-height": "floor height", parking: "parking", eia: "EIA threshold",
   zone: "zone rules not transcribed",
+  "blank-side-setback": "blank side walls (1 m only up to 15 m)",
 };
 const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const fmtM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -154,10 +157,14 @@ export class Panel {
   private roadEmpty: HTMLElement;
   private headline: HTMLElement = h("div", { class: "headline-body" });
   private edgeKey = "";
+  private blankBox: HTMLElement = h("fieldset", { class: "blank-walls", hidden: "" });
+  private blankKey = "";
+  private onBlankWall: PanelHandlers["onBlankWall"];
   private shownOverride: number | null = null;
 
   constructor(root: HTMLElement, handlers: PanelHandlers, presets: Preset[]) {
     this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
+    this.onBlankWall = handlers.onBlankWall;
     this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
     this.drawBtn.addEventListener("click", handlers.onDraw);
     this.status = h("p", { class: "status", role: "status", hidden: "" });
@@ -230,6 +237,7 @@ export class Panel {
       h("div", { class: "field" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
       h("div", { class: "field" }, h("label", { for: "road-width-input" }, "Right-of-way (m)"), this.widthInput),
       this.widthMsg,
+      this.blankBox,
       this.roadNote,
       this.station);
 
@@ -431,11 +439,43 @@ export class Panel {
     }
     this.shownOverride = r.override;
 
+    this.renderBlankWalls(r);
+
     this.roadNote.hidden = !r.note;
     this.roadNote.textContent = r.note ?? "";
     this.station.textContent = r.pending ? ""
       : r.station ? `Nearest BTS/MRT platform: ${r.station.name}, ${fmt0.format(r.station.distanceM)} m`
       : r.stationMissing ? "Nearest BTS/MRT platform: unknown (no platform data)" : "";
+  }
+
+  /**
+   * D-A10: one "Blank wall on this side (no windows)" checkbox per plot edge that is not the road edge
+   * (`blank-wall-<edge>`, edge = road-edge-select's option value). Rebuilt only when the edges or the road edge change.
+   */
+  private renderBlankWalls(r: RoadView) {
+    const show = r.roadEdge != null && !r.pending;
+    this.blankBox.hidden = !show;
+    if (!show) { this.blankKey = ""; this.blankBox.replaceChildren(); return; }
+    const key = JSON.stringify([r.edges.map((x) => x.toFixed(1)), r.roadEdge]);
+    if (key !== this.blankKey) {
+      this.blankKey = key;
+      const rows = r.edges.flatMap((len, i) => {
+        if (i === r.roadEdge) return [];
+        const id = `blank-wall-${i}`;
+        const box = h("input", { type: "checkbox", id, "data-testid": id }) as HTMLInputElement;
+        box.addEventListener("change", () => this.onBlankWall(i, box.checked));
+        return [h("div", { class: "blank-row" }, box,
+          h("label", { for: id }, `Edge ${i + 1} (${fmtM.format(len)} m): blank wall on this side (no windows)`))];
+      });
+      this.blankBox.replaceChildren(
+        h("legend", {}, "Neighbour walls"),
+        ...rows,
+        h("p", { class: "hint" }, "A blank wall has no windows, doors or vents. It may stand 1 m from the boundary up to 15 m tall, "
+          + "2 m below 23 m (BKK ข้อ 55), instead of 2 m / 3 m. No effect on a high-rise (6 m all round)."));
+    }
+    this.blankBox.querySelectorAll<HTMLInputElement>("input[data-testid^=blank-wall-]").forEach((b) => {
+      b.checked = r.blankEdges.includes(Number(b.dataset.testid!.slice("blank-wall-".length)));
+    });
   }
 
   private renderEnvelope(v: PanelView) {

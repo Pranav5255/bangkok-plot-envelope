@@ -5,10 +5,10 @@
 import { plotArea, pointInRing, pointSegDist, segSegDist, usablePlot } from "./geometry";
 import { unionArea } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, minFloorHeightM, officeTier, officeTierStatus,
+  blankSideSetbackM, condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, minFloorHeightM, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
-import { roadEdges, switchedOff } from "./envelope";
+import { blankEdges, roadEdges, switchedOff } from "./envelope";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { BuildingType, Check, Design, MultiRing, Ring, SiteContext } from "./types";
 import { assumptionsOf } from "./yield";
@@ -83,6 +83,46 @@ function polyToEdges(poly: MultiRing, plot: Ring, edges: number[]): number {
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const fmtM2 = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "no limit");
+
+/** "edge 2", "edges 2 and 4", "edges 1, 2 and 4": 1-based, as the panel numbers edges. */
+function edgeList(edges: number[]): string {
+  const k = edges.map((e) => String(e + 1));
+  return k.length === 1 ? `edge ${k[0]}` : `edges ${k.slice(0, -1).join(", ")} and ${k[k.length - 1]}`;
+}
+
+/** What a blank wall is and what is not modelled; part of the side-setback label when a blank edge is set (D-A10). */
+export const BLANK_WALL_NOTE = "A blank wall has no windows, doors, vents or light openings (glass block only as MR55 ข้อ 1, "
+  + "amended by MR68, allows: ≥ 1.80 m above the floor, ≤ 10% of the wall). A wall on the boundary (0 m, with the "
+  + "neighbour's written consent, MR55 ข้อ 50 ¶2) and BKK ข้อ 56 (houses ≤ 300 m²) are not modelled.";
+
+/**
+ * Side and rear check of a building below 23 m with blank side walls (DECISIONS D-A10), one row reporting per edge:
+ * a blank edge needs blankSideSetbackM(H) (BKK ข้อ 55; MR55 ข้อ 50 ¶2), an edge with openings sideSetbackM(H)
+ * (MR55 ข้อ 50). It passes only if every edge meets its own value; required and actual are those of the edge with the
+ * least margin. No rule toggle relaxes these (the switchable rules only touch the high class), so there is no flag.
+ */
+function blankSideCheck(floors: Design["floors"], plot: Ring, sideEdges: number[], blanks: Set<number>, heightM: number): Check {
+  const parts: string[] = [];
+  let worst = { req: 0, act: Infinity, margin: Infinity };
+  for (const i of sideEdges) {
+    const blank = blanks.has(i);
+    const req = blank ? blankSideSetbackM(heightM) : sideSetbackM(heightM);
+    const cache = new Map<MultiRing, number>();
+    const act = floors.reduce((m, f) => {
+      let v = cache.get(f.polygon);
+      if (v === undefined) cache.set(f.polygon, (v = polyToEdges(f.polygon, plot, [i])));
+      return Math.min(m, v);
+    }, Infinity);
+    if (act - req < worst.margin) worst = { req, act, margin: act - req };
+    parts.push(`edge ${i + 1} ${blank ? `blank wall, ≥ ${req} m (BKK ข้อ 55; MR55 ข้อ 50 ¶2)` : `openings, ≥ ${req} m (MR55 ข้อ 50)`}: `
+      + `${Number.isFinite(act) ? r2(act).toFixed(2) : "no floor"} m`);
+  }
+  return {
+    id: "side-setback", label: `Distance from side and rear boundaries, per edge: ${parts.join("; ")}. ${BLANK_WALL_NOTE}`,
+    required: worst.req, actual: worst.act, pass: worst.margin >= -EPS,
+    source: SRC.mr55("ข้อ 50; BKK Ordinance ข้อ 55 (blank walls)"),
+  };
+}
 
 /**
  * CONTRACT checkDesign. Returns [] when the zone is unknown (nothing can be checked) or the inputs are not usable
@@ -184,14 +224,21 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
 
   // Side and rear setbacks for walls with openings (MR55 ข้อ 50; MR33 ข้อ 4 for H ≥ 23 m or extra-large).
   const sideReq = isHigh ? sideSetbackM(HIGH_RISE_M) : sideSetbackM(heightM);
-  const sideAct = otherEdges.length
-    ? floors.reduce((m, f) => Math.min(m, sideDist(f.polygon)), Infinity) : Infinity;
-  const sidePass = graded(sideAct, sideReq, sideRelaxed);
-  checks.push({
-    id: "side-setback", label: `Distance from side and rear boundaries ≥ ${sidePass === "flag" ? sideRelaxed : sideReq} m${offNote(sidePass, sideReq)}`,
-    required: sidePass === "flag" ? sideRelaxed : sideReq, actual: sideAct,
-    pass: sidePass, source: sideReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 50"),
-  });
+  const blanks = blankEdges(ctx, n, roads);
+  if (blanks.length > 0 && !isHigh) {
+    checks.push(blankSideCheck(floors, plot, otherEdges, new Set(blanks), heightM));
+  } else {
+    const sideAct = otherEdges.length
+      ? floors.reduce((m, f) => Math.min(m, sideDist(f.polygon)), Infinity) : Infinity;
+    const sidePass = graded(sideAct, sideReq, sideRelaxed);
+    // D-A10: a high-rise or extra-large building keeps MR33 ข้อ 4's 6 m on every side, blank wall or not.
+    const blankNote = blanks.length > 0 ? `; blank walls on ${edgeList(blanks)} change nothing here (MR33 ข้อ 4: 6 m on every side, openings or not)` : "";
+    checks.push({
+      id: "side-setback", label: `Distance from side and rear boundaries ≥ ${sidePass === "flag" ? sideRelaxed : sideReq} m${offNote(sidePass, sideReq)}${blankNote}`,
+      required: sidePass === "flag" ? sideRelaxed : sideReq, actual: sideAct,
+      pass: sidePass, source: sideReq === 6 ? SRC.mr33("ข้อ 4") : SRC.mr55("ข้อ 50"),
+    });
+  }
 
   // Height plane (MR55 ข้อ 44): every floor's top ≤ 2 × (ROW + its distance to the road edge). Report the worst floor.
   // One check per road edge with that road's width; meeting all of them is meeting the lowest plane (D-A07).

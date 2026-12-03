@@ -8,6 +8,7 @@ export interface UrlState {
   width: number | null; // typed right-of-way, only when overridden
   type: BuildingType | null;
   plan: Plan | null;
+  blank: number[] | null; // ctx.plot edges marked as blank side walls (D-A10), only when any is set
 }
 
 const TYPES: readonly BuildingType[] = ["condo", "office", "lowrise"];
@@ -32,7 +33,8 @@ function b64urlDecode(tok: string): Uint8Array | null {
 }
 
 /**
- * `#s=<base64url>`: one version byte, then JSON `{p:[lon0,lat0,dlon,dlat,…],e,w,t,n}`.
+ * `#s=<base64url>`: one version byte, then JSON `{p:[lon0,lat0,dlon,dlat,…],e,w,t,n,bw}`; bw = blank-wall edges as
+ * "1.3" (D-A10). A token without bw (older links) opens with no blank wall.
  * The plot is integers in 1e-7 degrees (about 1 cm): the first vertex absolute, each later one a delta.
  * The token hides the plot from a casual reader; it is not encryption (D-13).
  */
@@ -52,6 +54,7 @@ export function encode(st: UrlState): string {
   if (st.width != null) o.w = st.width;
   if (st.type) o.t = st.type;
   if (st.plan) o.n = st.plan;
+  if (st.blank && st.blank.length) o.bw = st.blank.join(".");
   const json = new TextEncoder().encode(JSON.stringify(o));
   const bytes = new Uint8Array(json.length + 1);
   bytes[0] = VERSION;
@@ -76,8 +79,17 @@ function decodePlotInts(raw: unknown): LngLat[] | null {
   return ring;
 }
 
+/** "1.3" → [1, 3]: distinct edge indices < n, ascending; anything else → null (D-A10). */
+function decodeBlank(raw: unknown, n: number): number[] | null {
+  if (typeof raw !== "string" || !/^\d{1,3}(\.\d{1,3}){0,199}$/.test(raw)) return null;
+  const out = [...new Set(raw.split(".").map(Number))].filter((e) => e < n).sort((a, b) => a - b);
+  return out.length ? out : null;
+}
+
+const NONE: UrlState = { plot: null, edge: null, width: null, type: null, plan: null, blank: null };
+
 function decodeToken(tok: string): UrlState {
-  const none: UrlState = { plot: null, edge: null, width: null, type: null, plan: null };
+  const none: UrlState = { ...NONE };
   try {
     const bytes = b64urlDecode(tok);
     if (!bytes || bytes.length < 2 || bytes[0] !== VERSION) return none;
@@ -92,6 +104,7 @@ function decodeToken(tok: string): UrlState {
       width: typeof w === "number" && Number.isFinite(w) && w > 0 ? w : null,
       type: TYPES.find((x) => x === r.t) ?? null,
       plan: PLANS.find((x) => x === r.n) ?? null,
+      blank: plot ? decodeBlank(r.bw, plot.length) : null,
     };
   } catch { return none; }
 }
@@ -130,6 +143,7 @@ function decodeLegacy(search: string): UrlState {
     width: Number.isFinite(w) && w > 0 ? w : null,
     type,
     plan: pl,
+    blank: plot ? decodeBlank(q.get("bw"), plot.length) : null,
   };
 }
 
@@ -137,8 +151,8 @@ function decodeLegacy(search: string): UrlState {
 export function decode(hash: string, search = ""): UrlState {
   try {
     if (hash.startsWith("#s=")) return decodeToken(hash.slice(3));
-    return search ? decodeLegacy(search) : { plot: null, edge: null, width: null, type: null, plan: null };
+    return search ? decodeLegacy(search) : { ...NONE };
   } catch {
-    return { plot: null, edge: null, width: null, type: null, plan: null };
+    return { ...NONE };
   }
 }
