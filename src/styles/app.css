@@ -221,7 +221,7 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .dock-grid { display: grid; grid-template-columns: repeat(var(--ncols, 2), minmax(0, 1fr)) minmax(0, 1fr); height: 100%; }
 .dcol .compare th, .dcol .compare td { padding: 2px 4px; }
 
-.dcol { position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding: 6px 10px 10px; border-right: 1px solid var(--line); }
+.dcol { position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; border-right: 1px solid var(--line); }
 .dcol:last-child { border-right: 0; }
 .dcol.on { background: #fbfdfe; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -231,13 +231,13 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tab:focus-visible, .check:focus-visible, .rname:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Two columns where a label fits whole, else one column (the column scrolls; labels are never cut). */
-.checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 1px 6px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(114px, 1fr)); gap: 1px 4px; }
 .check {
-  position: relative; font: inherit; font-size: 12px; line-height: 1.25; display: flex; align-items: center; gap: 5px; width: 100%; min-height: 22px;
-  text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 1px 4px; cursor: pointer; color: var(--ink);
+  position: relative; font: inherit; font-size: 11.5px; line-height: 1.25; display: flex; align-items: center; gap: 4px; width: 100%; min-height: 22px;
+  text-align: left; background: none; border: 1px solid transparent; border-radius: 4px; padding: 1px 3px; cursor: pointer; color: var(--ink);
 }
 .check:hover, .check[aria-pressed="true"] { border-color: var(--line); background: #f3f5f7; }
-.ci { width: 16px; height: 16px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; flex: none; }
+.ci { width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 800; flex: none; }
 .ci.pass { background: #dafbe1; color: #116329; }
 .ci.fail { background: #cf222e; color: #fff; }
 .ci.flag { background: #f5d90a; color: #4d3800; }
@@ -312,14 +312,20 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 /* Narrow screens (< 900 px, D-B12 kept: full-width map on top): the map and its result card stay pinned, then ONE
    scrolling stack (inputs, rules, designs, compare) with a sticky jump bar; each section still collapses. */
 @media (max-width: 899px) {
-  :root { --mmap: max(240px, 42dvh); }
+  :root { --mmap: max(260px, 46dvh); }
   .shell { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; transition: none; }
   .centre { display: contents; }
-  .topbar { order: 0; flex-wrap: wrap; height: auto; gap: 6px 10px; padding: 6px 10px; z-index: 6; position: relative; }
+  /* D-B22 fix round: a compact top bar (about 110 px, was about 180): title; draw, undo and the tools on one row;
+     then the examples. The map below it is sticky, so the bar scrolls away once the user reads on. */
+  .topbar { order: 0; flex-wrap: wrap; height: auto; gap: 4px 4px; padding: 5px 8px 6px; z-index: 6; position: relative; }
   .brand { font-size: 15px; flex-basis: 100%; }
-  .examples { flex-basis: 100%; }
+  .draw-row { gap: 4px; order: 1; }
+  .btn.draw-btn, .draw-row .btn, .btn.tool { padding: 4px 8px; font-size: 13px; }
+  .tools { margin-left: auto; gap: 4px; order: 2; }
+  .examples { flex-basis: 100%; order: 3; }
+  .ex-label { margin-bottom: 1px; }
   .presets { flex-wrap: wrap; overflow: visible; }
-  .tools { margin-left: 0; }
+  .btn.preset { font-size: 12.5px; padding: 2px 8px; }
   .map-wrap { order: 1; position: sticky; top: 0; z-index: 4; flex: none; height: var(--mmap); border-bottom: 1px solid var(--line); }
   .jumpbar {
     order: 2; display: flex; gap: 4px; position: sticky; top: var(--mmap); z-index: 4; flex: none; overflow-x: auto;
@@ -337,9 +343,13 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
   .dock-grid { grid-template-columns: minmax(0, 1fr); height: auto; }
   .dcol { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .dcol .check-detail { position: static; margin-bottom: 0; box-shadow: none; }
-  .hl-card { width: calc(100% - 64px); padding: 4px 6px 6px 10px; }
-  .hl-card .hl-sentence { font-size: 13px; }
+  /* Compact card on phones so it covers less of the map (the plot is framed below it, see reveal() in app.ts). */
+  .hl-card { top: 6px; left: 6px; width: calc(100% - 58px); padding: 3px 4px 5px 8px; border-radius: 8px; }
+  .hl-head { margin-bottom: 0; }
+  .hl-card .hl-sentence { font-size: 12.5px; line-height: 1.3; margin-bottom: 2px; }
+  .hl-card .hl-verdict { font-size: 12px; line-height: 1.3; margin-bottom: 4px; }
   .hl-chips { gap: 4px; }
-  .chip .k { font-size: 10px; }
-  .chip .v { font-size: 12px; }
+  .chip { padding: 2px 5px; }
+  .chip .k { font-size: 10px; line-height: 1.2; }
+  .chip .v { font-size: 12px; line-height: 1.25; }
 }

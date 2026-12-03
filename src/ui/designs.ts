@@ -115,7 +115,7 @@ export class DesignsPanel {
     const detail = h("p", { class: "check-detail", "aria-live": "polite" });
     const show = (c: Check | null) => {
       this.shown[d.id] = c?.id ?? null;
-      detail.textContent = c ? detailText(c) : "Hover, tap or tab to a check for its required and actual values.";
+      detail.textContent = c ? detailText(c) : "Tap, hover or tab to a check for its values.";
       detail.classList.toggle("on", !!c);
       box.querySelectorAll<HTMLElement>(".check").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.cid === c?.id)));
     };
