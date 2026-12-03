@@ -43,8 +43,10 @@ export class PlotDrawer {
     try {
       if (!map.getSource("plot")) map.addSource("plot", { type: "geojson", data: empty() });
       if (!map.getSource("plot-vertices")) map.addSource("plot-vertices", { type: "geojson", data: empty() });
-      if (!map.getLayer("plot-fill")) map.addLayer({ id: "plot-fill", type: "fill", source: "plot", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ACCENT, "fill-opacity": 0.18 } });
-      if (!map.getLayer("plot-line")) map.addLayer({ id: "plot-line", type: "line", source: "plot", paint: { "line-color": ACCENT, "line-width": 2.5 } });
+      // D-B17: the flat plot fill and outline always go under the 3D layers, whatever order layers get (re)added in.
+      const under = ["buildings", "massing", "plot-vertex"].find((id) => map.getLayer(id));
+      if (!map.getLayer("plot-fill")) map.addLayer({ id: "plot-fill", type: "fill", source: "plot", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ACCENT, "fill-opacity": 0.18 } }, under);
+      if (!map.getLayer("plot-line")) map.addLayer({ id: "plot-line", type: "line", source: "plot", paint: { "line-color": ACCENT, "line-width": 2.5 } }, under);
       if (!map.getLayer("plot-vertex")) map.addLayer({
         id: "plot-vertex", type: "circle", source: "plot-vertices",
         paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": ACCENT, "circle-stroke-width": 2.5 },
