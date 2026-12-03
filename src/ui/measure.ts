@@ -18,12 +18,13 @@ export class MeasureTool {
   private hint: HTMLElement;
 
   /** `onStart` runs when measuring begins, so the app can leave drawing mode first. */
-  constructor(private map: MlMap, container: HTMLElement, private onStart: () => void = () => {}) {
+  /** `buttonHost` (D-B22): where the Measure button goes (the top bar); the result and hint stay on the map. */
+  constructor(private map: MlMap, container: HTMLElement, private onStart: () => void = () => {}, buttonHost?: HTMLElement) {
     const box = document.createElement("div");
     box.className = "measure-box";
     this.btn = document.createElement("button");
     this.btn.type = "button";
-    this.btn.className = "btn";
+    this.btn.className = "btn tool";
     this.btn.textContent = "Measure";
     this.btn.setAttribute("data-testid", "measure-btn");
     this.btn.setAttribute("aria-pressed", "false");
@@ -35,7 +36,8 @@ export class MeasureTool {
     this.hint.className = "measure-hint";
     this.hint.textContent = HINT;
     this.hint.hidden = true;
-    box.append(this.btn, this.result, this.hint);
+    if (buttonHost) { buttonHost.append(this.btn); box.append(this.result, this.hint); }
+    else box.append(this.btn, this.result, this.hint);
     container.append(box);
     this.btn.addEventListener("click", () => { this.active ? this.stop() : this.start(); });
     this.ensure();

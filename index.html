@@ -7,10 +7,19 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 </head>
 <body>
-  <main id="app" class="layout">
-    <div class="map" data-testid="map"></div>
-    <aside class="panel" aria-label="Plot details"></aside>
-  </main>
+  <!-- D-B22: top bar, inputs left, map + floating result centre, rules right, designs docked under the map. -->
+  <div id="app" class="shell">
+    <header class="topbar" aria-label="Tools"></header>
+    <nav class="jumpbar" aria-label="Jump to section"></nav>
+    <aside class="side side-left" id="sec-inputs" aria-label="Plot inputs"></aside>
+    <main class="centre">
+      <div class="map-wrap">
+        <div class="map" data-testid="map"></div>
+      </div>
+      <section class="dock" id="sec-designs" aria-label="Concept designs"></section>
+    </main>
+    <aside class="side side-right" id="sec-rules" aria-label="Rules for this plot"></aside>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

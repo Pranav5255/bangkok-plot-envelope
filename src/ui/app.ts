@@ -21,6 +21,7 @@ import { measureOrbit, type OrbitOptions } from "./perf";
 import { Report, type ReportView } from "./report";
 import { centroid, lookupSite, type SiteResult } from "./site";
 import { decode, encode } from "./urlstate";
+import { makeJumpBar, makeRegion, type Region } from "./layout";
 
 /** What the UI knows so far. Road edge and width stay null when no road is known; never filled with guesses. */
 export type PartialContext = Omit<SiteContext, "roadEdge" | "roadRowM" | "stationDistanceM" | "zoneCode"> & {
@@ -111,7 +112,23 @@ function rejectReason(local: Ring): string | null {
 export function boot() {
   const root = document.getElementById("app")!;
   const mapEl = root.querySelector<HTMLElement>("[data-testid=map]")!;
-  const panelEl = root.querySelector<HTMLElement>(".panel")!;
+  const mapWrap = root.querySelector<HTMLElement>(".map-wrap")!;
+  // D-B22: collapsible regions; map.resize() runs once each size change has finished, so the canvas fills the space.
+  const resizeMap = () => map?.resize();
+  const dockSum = document.createElement("span");
+  dockSum.className = "dock-sum";
+  const leftR: Region = makeRegion(root.querySelector<HTMLElement>(".side-left")!, "left", "Inputs", resizeMap);
+  const rightR: Region = makeRegion(root.querySelector<HTMLElement>(".side-right")!, "right", "Rules", resizeMap);
+  const dockR: Region = makeRegion(root.querySelector<HTMLElement>(".dock")!, "dock", "Designs", resizeMap, dockSum);
+  makeJumpBar(root.querySelector<HTMLElement>(".jumpbar")!, [
+    { label: "Inputs", id: "sec-inputs", region: leftR }, { label: "Rules", id: "sec-rules", region: rightR },
+    { label: "Designs", id: "sec-designs", region: dockR }, { label: "Compare", id: "sec-compare", region: dockR },
+  ]);
+  const card = document.createElement("section");
+  card.className = "hl-card";
+  card.setAttribute("data-testid", "headline-card");
+  card.setAttribute("aria-label", "Result");
+  mapWrap.append(card);
 
   const s: State = {
     plot: null, ctx: null, plan: "2556", type: "condo", site: null, invalidReason: null,
@@ -207,6 +224,7 @@ export function boot() {
     designs: s.designs, checks: s.checks, designsNote: s.designsNote,
     buildings: buildingsView(),
   }); designsPanel.render(designsView());
+    dockSum.textContent = designsPanel.summary;
     yieldPanel.render({ ...s.assumptions, designs: s.designs.map((d) => ({ id: d.id, name: d.name, nsaM2: d.nsaM2, units: d.units })) });
     report.update(reportView()); };
 
@@ -469,11 +487,11 @@ export function boot() {
   }
   /** Row style only; the 3D highlight waits for R01. */
   function syncHighlight() {
-    panelEl.querySelectorAll<HTMLElement>(".rule.highlight").forEach((e) => e.classList.remove("highlight"));
-    if (s.highlightRule) panelEl.querySelector<HTMLElement>(`[data-testid="rule-${s.highlightRule}"]`)?.classList.add("highlight");
+    rightR.body.querySelectorAll<HTMLElement>(".rule.highlight").forEach((e) => e.classList.remove("highlight"));
+    if (s.highlightRule) rightR.body.querySelector<HTMLElement>(`[data-testid="rule-${s.highlightRule}"]`)?.classList.add("highlight");
   }
 
-  const panel = new Panel(panelEl, {
+  const panel = new Panel({ top: root.querySelector<HTMLElement>(".topbar")!, left: leftR.body, right: rightR.body, card, mapWrap }, {
     onUndo: () => drawer?.undo(),
     onDraw: () => { measure?.stop(); if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
@@ -498,10 +516,23 @@ export function boot() {
       if (!zonesLoaded(p)) void loadPlan(p).then(recompute);
     },
   }, PRESETS);
-  panelEl.querySelector(".legend")!.before(designsPanel.el, yieldPanel.el);
+  panel.legendEl.before(yieldPanel.el);
+  dockR.body.append(designsPanel.el);
 
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
+  // D-B22: backstop for panel collapse/expand. A heavy 3D frame can delay the CSS transition past the transitionend /
+  // timeout callback, so also resize once the map box has stopped changing size for 120 ms.
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSize = "";
+  new ResizeObserver(() => {
+    clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => {
+      const key = `${mapEl.clientWidth}x${mapEl.clientHeight}`;
+      const c = map.getCanvas();
+      if (key !== lastSize || Math.round(c.clientWidth) !== mapEl.clientWidth || Math.round(c.clientHeight) !== mapEl.clientHeight) { lastSize = key; map.resize(); }
+    }, 120);
+  }).observe(mapEl);
   let drawer: PlotDrawer | null = null;
   let measure: MeasureTool | null = null;
   let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are
@@ -530,7 +561,7 @@ export function boot() {
       (drawing) => { s.drawing = drawing; render(); },
     );
     drawer.onHistory = (can) => { if (can !== s.canUndo) { s.canUndo = can; render(); } };
-    measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); });
+    measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); }, panel.measureSlot);
     drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);
     if (drawPending) { drawPending = false; drawer.start(); }
@@ -561,7 +592,11 @@ export function boot() {
   function reveal(ring: LngLatRing) {
     let w = Infinity, so = Infinity, e = -Infinity, n = -Infinity;
     for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); so = Math.min(so, y); n = Math.max(n, y); }
-    map.fitBounds([[w, so], [e, n]], { padding: 80, maxZoom: 18, duration: 0 });
+    // D-B22: keep the plot clear of the floating result card (top-left), within reason on a short map.
+    const mh = mapEl.clientHeight || 400;
+    const cardBottom = card.offsetTop + Math.max(card.offsetHeight, card.classList.contains("min") ? 0 : 150);
+    const top = Math.min(Math.max(80, cardBottom + 24), Math.round(mh * 0.45));
+    map.fitBounds([[w, so], [e, n]], { padding: { top, bottom: Math.min(80, Math.round(mh * 0.12)), left: 80, right: 80 }, maxZoom: 18, duration: 0 });
   }
 
   /**

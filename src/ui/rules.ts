@@ -1,4 +1,5 @@
 // "Rules for this plot": every rule from applicableRules with its value, instrument, article and link (D-16),
+// as compact rows with a status dot; the full source and notes open inline on click (D-B22),
 // plus the GIS-vs-gazette conflict box (R50, D-5).
 import { TOGGLEABLE_RULES, zoneRules } from "../core";
 import type { PanelView } from "./panel";
@@ -64,68 +65,98 @@ export function effectText(e: NonNullable<PanelView["rules"][number]["offEffect"
   return [lead, env];
 }
 
+/** D-B22: a status dot per row. "binds" = names a limit the envelope stops at (Envelope.binding); "off" = switched off. */
+type Dot = "binds" | "applies" | "off" | "checked";
+const DOT_TEXT: Record<Dot, string> = {
+  binds: "Limits the envelope on this plot", applies: "Applied", off: "Switched off (illustration only)", checked: "Checked on each design",
+};
+
 export class RulesSection {
   readonly el: HTMLElement;
   private onToggle: (id: string, enabled: boolean) => void;
   private onHover: (id: string | null) => void;
-  private list = h("div", { "data-testid": "rules-list" });
+  private list = h("div", { "data-testid": "rules-list", class: "rules-list" });
   private conflict = h("div", { class: "conflict", "data-testid": "zone-conflict", hidden: "" });
-  private fold = h("summary", {}, "Show all rules and sources");
+  private count = h("p", { class: "rcount muted" });
+  /** Rows whose legal detail is open; kept across re-renders (D-B22: inline expansion of that row only). */
+  private open = new Set<string>();
 
   constructor(onToggle: (id: string, enabled: boolean) => void = () => {}, onHover: (id: string | null) => void = () => {}) {
     this.onToggle = onToggle;
     this.onHover = onHover;
-    // D-B20: a disclosure, open by default because the req suite reads rules-list and rule-<id> as visible.
-    this.el = h("section", { class: "card rules" }, h("h2", {}, "Rules for this plot"), this.conflict,
-      h("details", { class: "fold", open: "" }, this.fold, this.list));
+    // D-B22: compact rows, always rendered (the req suite reads rules-list and rule-<id> as visible).
+    this.el = h("section", { class: "card rules" }, h("h2", {}, "Rules for this plot"), this.count, this.conflict, this.list);
   }
 
   render(v: PanelView) {
-    const focusedId = (document.activeElement as HTMLElement | null)?.closest?.("[data-testid^=rule-toggle-]")?.getAttribute("data-testid") ?? null;
+    const focusedId = (document.activeElement as HTMLElement | null)?.closest?.("[data-testid^=rule-toggle-], .rname")?.getAttribute("data-focus-key") ?? null;
     this.list.replaceChildren();
-    this.fold.textContent = v.rules.length > 0 ? `All ${v.rules.length} rules and their sources` : "Rules and sources";
     this.renderConflict(v);
     if (v.rules.length === 0) {
+      this.count.textContent = "";
       this.list.append(h("p", { class: "muted" }, v.rulesNote ?? EMPTY_MSG));
       return;
     }
     const off = v.disabledRules ?? [];
+    const binding = v.envelope?.binding ?? [];
+    const nOff = v.rules.filter((r) => off.includes(r.id) || r.enabled === false).length;
+    const nBind = v.rules.filter((r) => r.affects === "envelope" && binding.includes(r.id)).length;
+    this.count.textContent = `${v.rules.length} rules${nBind ? ` · ${nBind} limit${nBind === 1 ? "s" : ""} the envelope` : ""}${nOff ? ` · ${nOff} off` : ""}. Click a rule for its source.`;
     const groups: [string, "envelope" | "check"][] = [["Shapes the envelope", "envelope"], ["Checked on each design", "check"]];
     for (const [title, key] of groups) {
       const rs = v.rules.filter((r) => r.affects === key);
       if (rs.length === 0) continue;
-      this.list.append(h("h3", { class: "rgroup" }, ...gloss(title)), ...rs.map((r) => this.row(r, key, off, v.highlightRule ?? null, !!v.effectsPending)));
+      this.list.append(h("h3", { class: "rgroup" }, ...gloss(title)), ...rs.map((r) => this.row(r, key, off, binding, v.highlightRule ?? null, !!v.effectsPending)));
     }
-    if (focusedId) this.list.querySelector<HTMLElement>(`[data-testid="${focusedId}"]`)?.focus();
+    if (focusedId) this.list.querySelector<HTMLElement>(`[data-focus-key="${focusedId}"]`)?.focus();
   }
 
-  private row(r: PanelView["rules"][number], key: "envelope" | "check", off: string[], highlight: string | null, pending: boolean) {
+  private row(r: PanelView["rules"][number], key: "envelope" | "check", off: string[], binding: string[], highlight: string | null, pending: boolean) {
     const toggleable = key === "envelope" && TOGGLE_IDS.includes(r.id);
     const isOff = toggleable && (off.includes(r.id) || r.enabled === false);
-    const cls = ["rule", isOff ? "off" : "", highlight === r.id ? "highlight" : ""].filter(Boolean).join(" ");
-    const row = h("div", { class: cls, "data-testid": `rule-${r.id}`, tabindex: "-1" },
-      h("div", { class: "rtitle" }, ...gloss(r.title),
-        isOff ? h("span", { class: "badge-off" }, "OFF, illustration only") : ""),
-      h("div", { class: "rvalue" }, valueText(r.value, r.unit)),
-      h("div", { class: "rsrc" }, `${r.source.instrument}, ${r.source.article} · `,
-        h("a", { href: r.source.url, target: "_blank", rel: "noopener" }, "source")));
+    const dot: Dot = isOff ? "off" : key === "check" ? "checked" : binding.includes(r.id) ? "binds" : "applies";
+    const isOpen = this.open.has(r.id);
+    const cls = ["rule", isOff ? "off" : "", highlight === r.id ? "highlight" : "", isOpen ? "open" : ""].filter(Boolean).join(" ");
+    const detailId = `rule-detail-${r.id}`;
+    // The name is a button: it opens this row's legal source and notes.
+    const name = h("button", { type: "button", class: "rname", "aria-expanded": String(isOpen), "aria-controls": detailId, "data-focus-key": `name-${r.id}` },
+      h("span", { class: `dot ${dot}`, title: DOT_TEXT[dot], "aria-label": DOT_TEXT[dot], role: "img" }),
+      h("span", { class: "rtitle" }, ...gloss(r.title)));
+    const top = h("div", { class: "rtop" }, name, h("span", { class: "rvalue" }, valueText(r.value, r.unit)));
+    const meta = h("div", { class: "rmeta" },
+      h("a", { class: "rlink", href: r.source.url, target: "_blank", rel: "noopener", title: `${r.source.instrument}, ${r.source.article}` }, r.source.article || "source"));
+    const row = h("div", { class: cls, "data-testid": `rule-${r.id}`, tabindex: "-1" }, top, meta);
+    if (isOff) top.append(h("span", { class: "badge-off" }, "OFF, illustration only"));
+    const detail = h("div", { class: "rdetail", id: detailId, ...(isOpen ? {} : { hidden: "" }) },
+      h("p", { class: "rsrc" }, `${r.source.instrument}, ${r.source.article} · `,
+        h("a", { href: r.source.url, target: "_blank", rel: "noopener" }, "open the source")));
     if (key === "envelope" && r.offEffect) {
       const [lead, env] = effectText(r.offEffect, isOff);
-      row.append(h("div", { class: "reffect", "data-testid": `rule-effect-${r.id}` }, lead),
-        h("div", { class: "reffect muted", "data-testid": `rule-envelope-effect-${r.id}` }, env));
+      meta.append(h("span", { class: "reffect", "data-testid": `rule-effect-${r.id}` }, lead));
+      detail.append(h("p", { class: "reffect muted", "data-testid": `rule-envelope-effect-${r.id}` }, env));
     } else if (toggleable && pending) {
-      row.append(h("div", { class: "reffect muted", "data-testid": `rule-effect-${r.id}` }, "Effect of switching it off: calculating…"));
+      meta.append(h("span", { class: "reffect muted", "data-testid": `rule-effect-${r.id}` }, "Effect of switching it off: calculating…"));
     }
     if (key === "envelope") {
       if (toggleable) {
-        const box = h("input", { type: "checkbox", "data-testid": `rule-toggle-${r.id}` }) as HTMLInputElement;
+        const box = h("input", { type: "checkbox", "data-testid": `rule-toggle-${r.id}`, "data-focus-key": `toggle-${r.id}`, "aria-label": `Apply ${r.title}` }) as HTMLInputElement;
         box.checked = !isOff;
         box.addEventListener("change", () => this.onToggle(r.id, box.checked));
-        row.append(h("label", { class: "rtoggle" }, box, " Apply"));
+        meta.append(h("label", { class: "rtoggle", title: "Switch the rule off to see what it costs (not legal)" }, box, " Apply"));
       } else {
-        row.append(h("div", { class: "muted rfixed" }, "always applied"));
+        detail.append(h("p", { class: "muted rfixed" }, "Always applied (cannot be switched off)."));
       }
+    } else {
+      detail.append(h("p", { class: "muted rfixed" }, "Checked against each concept design (see the checklists below the map)."));
     }
+    row.append(detail);
+    name.addEventListener("click", () => {
+      const now = !this.open.has(r.id);
+      if (now) this.open.add(r.id); else this.open.delete(r.id);
+      name.setAttribute("aria-expanded", String(now));
+      if (now) detail.removeAttribute("hidden"); else detail.setAttribute("hidden", "");
+      row.classList.toggle("open", now);
+    });
     row.addEventListener("mouseenter", () => this.onHover(r.id));
     row.addEventListener("mouseleave", () => this.onHover(null));
     row.addEventListener("focusin", () => this.onHover(r.id));
