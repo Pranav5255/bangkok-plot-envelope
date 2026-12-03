@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Check, Design, Envelope, ZoneRules } from "../core";
-import { EMPTY_TEXT, formatHeadline } from "./headline";
+import { EMPTY_TEXT, formatHeadline, type Headline } from "./headline";
 
 const zone = { zone: "พ.3", far: 7, osrPct: 5, permeablePctOfOpen: 50, nameTh: "x", nameEn: "High-density residential", colour: "#000" } as ZoneRules;
 const env = { footprint: [], floors: [{}, {}, {}], maxHeightM: 12.34, maxGfaM2: 12345.6, geomGfaM2: 1, binding: [] } as unknown as Envelope;
@@ -29,5 +29,41 @@ describe("formatHeadline (D-B13)", () => {
   it("a flag alone is not a failure", () => {
     const r = formatHeadline({ ...base, checks: { a: [c(true), c("flag")], b: [c(true)] } });
     expect(r.kind === "ready" && r.designs).toBe("2 of 2 designs pass all checks (1 with a flag to review)");
+  });
+});
+
+describe("plain-English sentence and verdict (D-B20)", () => {
+  const e46 = { ...env, floors: new Array(46).fill({}), maxHeightM: 138, maxGfaM2: 9806 } as unknown as Envelope;
+  const du = (id: string, units: number) => ({ id, units }) as Design;
+  const lab = (label: string, pass: boolean | "flag") => ({ label, pass }) as Check;
+  const ready = (r: Headline) => { if (r.kind !== "ready") throw new Error(r.kind); return r; };
+  const withUnits = { ...base, envelope: e46, type: "condo" as const, designs: [du("a", 191), du("b", 153)] };
+
+  it("condo: floors, height, rounded area and rounded units", () => {
+    expect(ready(formatHeadline(withUnits)).sentence).toBe(
+      "You can build up to 46 floors (138 m) and about 9,800 m² of floor area — roughly 190 condo units with the default assumptions.");
+  });
+  it("office: floor area only, no units", () => {
+    expect(ready(formatHeadline({ ...withUnits, type: "office" })).sentence).toBe("You can build up to 46 floors (138 m) and about 9,800 m² of office floor area.");
+  });
+  it("lowrise: houses only when the yield gives them", () => {
+    expect(ready(formatHeadline({ ...withUnits, type: "lowrise", designs: [du("a", 7)] })).sentence).toContain("roughly 7 houses");
+    expect(ready(formatHeadline({ ...withUnits, type: "lowrise", designs: [du("a", 0)] })).sentence).toBe("You can build up to 46 floors (138 m) and about 9,800 m² of floor area.");
+  });
+  it("unavailable envelope keeps the reason and has no sentence", () => {
+    expect(formatHeadline({ ...withUnits, envelope: null, reason: "road needed" })).toEqual({ kind: "unavailable", text: "road needed" });
+  });
+  it("verdict: 2, 1 and 0 designs pass", () => {
+    const v = (checks: Record<string, Check[]>) => ready(formatHeadline({ ...base, checks })).verdict;
+    expect(v({ a: [c(true)], b: [c(true)] })).toBe("Both designs pass.");
+    expect(v({ a: [c(true)], b: [lab("Height", false)] })).toBe("1 of 2 designs passes.");
+    expect(v({ a: [lab("Height", false)], b: [lab("Height", false), lab("Parking", false)] })).toBe("No design passes: Height.");
+  });
+  it("verdict: one flag is named, several are listed", () => {
+    const v = (checks: Record<string, Check[]>) => ready(formatHeadline({ ...base, checks }));
+    expect(v({ a: [lab("EIA threshold", "flag")], b: [lab("EIA threshold", "flag")] }).verdict).toBe("Both designs pass. 1 item to check: EIA threshold");
+    const many = v({ a: [lab("EIA threshold", "flag")], b: [lab("Fire access", "flag")] });
+    expect(many.verdict).toBe("Both designs pass. 2 items to check: EIA threshold; Fire access");
+    expect(many.flags).toEqual(["EIA threshold", "Fire access"]);
   });
 });
