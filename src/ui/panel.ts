@@ -6,6 +6,7 @@ import type { RoadProps } from "./data";
 import type { Preset } from "./presets";
 import type { SiteResult } from "./site";
 import { formatHeadline } from "./headline";
+import { gloss } from "./gloss";
 
 export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
 
@@ -86,7 +87,7 @@ export function roadLabel(p: RoadProps): string {
 
 /** Short English labels for Envelope.binding ids (CONTRACT "Fixed ids"). */
 export const BINDING: Record<string, string> = {
-  far: "FAR (zone)", osr: "open space ratio (zone)", permeable: "permeable area", "open-space-bc": "open space (Building Control Act)",
+  far: "the zone's floor area ratio (FAR)", osr: "the zone's open space ratio (OSR)", permeable: "permeable area", "open-space-bc": "open space (Building Control Act)",
   "road-setback": "road setback", "side-setback": "side setbacks", "highrise-setback": "high-rise 6 m setbacks",
   "highrise-gate": "high-rise gate (road width / frontage)", "height-plane": "height plane (2 × road width)",
   "condo-tier": "condo size tier (road width / station)", "floor-height": "floor height", parking: "parking", eia: "EIA threshold",
@@ -265,7 +266,8 @@ export class Panel {
 
     // Presets (R37): one click loads a real plot through the same path as __app.setPlot.
     const presetList = h("div", { class: "presets" }, ...presets.map((p, i) => {
-      const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}` }, p.label) as HTMLButtonElement;
+      const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}` },
+        h("span", { class: "pname" }, p.label), h("small", { class: "pnote" }, p.note)) as HTMLButtonElement;
       b.addEventListener("click", () => handlers.onPreset(p));
       return b;
     }));
@@ -288,7 +290,7 @@ export class Panel {
       h("section", { class: "card" }, this.drawBtn,
         h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
         this.status),
-      h("section", { class: "card" }, h("h2", {}, "Example plots"), presetList),
+      h("section", { class: "card" }, h("h2", {}, "Example plots"), h("p", { class: "hint" }, "New here? Start with an example."), presetList),
       h("section", { class: "card" }, this.shareBtn, this.shareInput, this.shareStatus),
       h("section", { class: "card" },
         h("div", { class: "field" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
@@ -297,7 +299,7 @@ export class Panel {
       h("section", { class: "card" }, h("h2", {}, "Plot area"), this.area, this.error),
       h("section", { class: "card" }, h("h2", {}, "Zone"), this.zone, this.warning),
       h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
-      h("section", { class: "card" }, h("h2", {}, "Allowed envelope"), this.envelope),
+      h("section", { class: "card" }, h("h2", {}, ...gloss("Allowed envelope")), this.envelope),
       this.rulesSec.el,
       h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings (3D)"),
         h("ul", { class: "swatches" },
@@ -368,14 +370,16 @@ export class Panel {
     const r = formatHeadline({
       hasPlot: v.hasPlot, zoneCode: one ? one.code : null, zone: one ? zoneRules(v.plan, one.code) : null,
       envelope: one ? v.envelope : null, designs: v.designs ?? [], checks: v.checks ?? {}, designsNote: v.designsNote ?? null, reason,
-      roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending,
+      roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending, type: v.type,
     });
     this.headline.replaceChildren();
     if (r.kind !== "ready") { this.headline.append(h("p", { class: r.kind === "empty" ? "muted" : "" }, r.text)); return; }
     this.headline.append(
+      h("p", { class: "hl-sentence", "data-testid": "headline-sentence" }, r.sentence),
+      h("p", { class: "hl-verdict", "data-testid": "headline-verdict" }, r.verdict),
       h("p", { class: "hl-zone" }, h("strong", {}, r.zoneLine)),
-      ...r.rows.map((x) => h("div", { class: "kv" }, h("span", { class: "k" }, x.k), h("span", { class: "v" }, x.v))),
-      h("p", { class: "hl-designs" }, r.designs),
+      ...r.rows.map((x) => h("div", { class: "kv" }, h("span", { class: "k" }, ...gloss(x.k)), h("span", { class: "v" }, x.v))),
+      h("p", { class: "hl-designs sr-only", "data-testid": "headline-designs" }, r.designs),
       ...(r.estimated ? [h("p", { class: "hl-estimated" }, "road width estimated")] : []));
   }
 
@@ -506,7 +510,7 @@ export class Panel {
         h("p", { class: "muted" }, `Removed by: ${e.binding.map(lab).join(", ") || "the setbacks"}.`));
       return;
     }
-    const row = (k: string, val: string) => h("div", { class: "kv" }, h("span", { class: "k" }, k), h("span", { class: "v" }, val));
+    const row = (k: string, val: string) => h("div", { class: "kv" }, h("span", { class: "k" }, ...gloss(k)), h("span", { class: "v" }, val));
     el.append(
       ...(v.disabledRules.length > 0 ? [h("p", { class: "alert-off", "data-testid": "not-legal" },
         `Not legal: ${v.disabledRules.length} rule(s) switched off`)] : []),
@@ -514,7 +518,7 @@ export class Panel {
       row("Geometric envelope", `${fmt0.format(e.geomGfaM2)} m²`),
       row("Max height", `${fmtM.format(e.maxHeightM)} m`),
       row("Floors", fmt0.format(e.floors.length)),
-      h("p", { class: "binding" }, `Binding: ${e.binding.map(lab).join(", ") || "none"}`),
+      h("p", { class: "binding" }, ...gloss(`Limited by: ${e.binding.map(lab).join(", ") || "nothing else"}`)),
     );
   }
 }

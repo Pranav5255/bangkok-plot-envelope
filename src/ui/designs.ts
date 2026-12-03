@@ -1,6 +1,7 @@
 // "Concept designs" section: tabs, checklist, reconciliation and the comparison table (B05, D-17).
 // Every number comes from the core's Design and Check values; nothing is recomputed here except the plot area
 // shown in the reconciliation, which uses the core's own plotArea.
+import { gloss } from "./gloss";
 import { plotArea, type Check, type Design } from "../core";
 
 export interface DesignsView {
@@ -33,6 +34,7 @@ const badgeOf = (p: boolean | "flag") => BADGE[String(p)];
 export class DesignsPanel {
   readonly el: HTMLElement;
   private selected: string | null = null;
+  private checksOpen = true; // open by default: the req suite reads check-<design>-<id> as visible (D-B20)
   private onSelect: (d: Design | null) => void;
 
   constructor(onSelect: (d: Design | null) => void) {
@@ -69,11 +71,14 @@ export class DesignsPanel {
       b.addEventListener("click", () => { this.selected = d.id; this.render(v); });
       tabs.append(b);
     }
-    root.append(tabs, this.checklist(sel, v.checks[sel.id] ?? []), this.reconciliation(sel, v), this.compare(v));
+    root.append(tabs, this.compare(v), this.checklist(sel, v.checks[sel.id] ?? []), this.reconciliation(sel, v));
   }
 
   private checklist(d: Design, checks: Check[]): HTMLElement {
     const box = h("div", { class: "checklist", "data-testid": `checklist-${d.id}` });
+    const fold = h("details", { class: "fold" }, h("summary", {}, `All ${checks.length} checks`), box) as HTMLDetailsElement;
+    fold.open = this.checksOpen;
+    fold.addEventListener("toggle", () => { this.checksOpen = fold.open; });
     for (const c of checks) {
       const b = badgeOf(c.pass);
       box.append(h("div", { class: `check ${b.toLowerCase()}`, "data-testid": `check-${d.id}-${c.id}` },
@@ -83,7 +88,7 @@ export class DesignsPanel {
         h("span", { class: "csrc" }, `Source: ${c.source.instrument}, ${c.source.article}`)));
     }
     if (!checks.length) box.append(h("p", { class: "muted" }, "No checks returned for this design."));
-    return box;
+    return fold;
   }
 
   private reconciliation(d: Design, v: DesignsView): HTMLElement {

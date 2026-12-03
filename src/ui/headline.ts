@@ -1,6 +1,6 @@
 // Headline "Result" card text (D-B13). A pure restatement of core output: zone rules, envelope, designs and checks
 // are passed in and only formatted here. No rule maths.
-import type { Check, Design, Envelope, ZoneRules } from "../core";
+import type { BuildingType, Check, Design, Envelope, ZoneRules } from "../core";
 
 export interface HeadlineInput {
   hasPlot: boolean;
@@ -14,12 +14,14 @@ export interface HeadlineInput {
   reason: string | null;
   /** D-B16: the main road width is a class default. */
   roadEstimated?: boolean;
+  /** D-B20: building type, for the plain-English sentence. */
+  type?: BuildingType;
 }
 
 export type Headline =
   | { kind: "empty"; text: string }
   | { kind: "unavailable"; text: string }
-  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string; estimated: boolean };
+  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string; estimated: boolean; sentence: string; verdict: string; flags: string[] };
 
 export const EMPTY_TEXT = "Pick an example plot or draw one to see what it allows.";
 
@@ -46,5 +48,51 @@ export function formatHeadline(i: HeadlineInput): Headline {
     const flagged = i.designs.filter((d) => cs(d).some((c) => c.pass === "flag")).length;
     designs = `${pass} of ${i.designs.length} designs pass all checks${flagged > 0 ? ` (${flagged} with a flag to review)` : ""}`;
   }
-  return { kind: "ready", zoneLine, rows, designs, estimated: !!i.roadEstimated };
+  const verdict = i.designsNote || i.designs.length === 0 ? designs : verdictText(i);
+  return { kind: "ready", zoneLine, rows, designs, estimated: !!i.roadEstimated, sentence: sentenceText(i, e), verdict, flags: flagLabels(i) };
+}
+
+/** Round to a figure a person would say: nearest 100 from 1,000 up, nearest 10 below. */
+export function roundArea(m2: number): number {
+  return m2 >= 1000 ? Math.round(m2 / 100) * 100 : Math.round(m2 / 10) * 10;
+}
+
+/** D-B20: one plain sentence from values the card already has plus the best design's unit yield (never a rule). */
+export function sentenceText(i: HeadlineInput, e: Envelope): string {
+  const floors = e.floors.length;
+  const lead = `You can build up to ${fmt0.format(floors)} floor${floors === 1 ? "" : "s"} (${fmt0.format(Math.round(e.maxHeightM))} m)`;
+  const area = `${fmt0.format(roundArea(e.maxGfaM2))} m²`;
+  const type = i.type ?? "condo";
+  if (type === "office") return `${lead} and about ${area} of office floor area.`;
+  const units = Math.max(0, ...i.designs.map((d) => d.units));
+  const word = type === "lowrise" ? "houses" : "condo units";
+  const u = units >= 10 ? Math.round(units / 10) * 10 : units;
+  const tail = units > 0 ? ` — roughly ${fmt0.format(u)} ${word} with the default assumptions` : "";
+  return `${lead} and about ${area} of floor area${tail}.`;
+}
+
+const cs = (i: HeadlineInput, d: Design) => i.checks[d.id] ?? [];
+
+/** Distinct labels of flagged checks, in first-seen order. */
+export function flagLabels(i: HeadlineInput): string[] {
+  const out: string[] = [];
+  for (const d of i.designs) for (const c of cs(i, d)) if (c.pass === "flag" && !out.includes(c.label)) out.push(c.label);
+  return out;
+}
+
+/** D-B20: "Both designs pass. 1 item to check: EIA", "1 of 2 designs passes.", "No design passes: <reason>". */
+export function verdictText(i: HeadlineInput): string {
+  const n = i.designs.length;
+  const pass = i.designs.filter((d) => cs(i, d).length > 0 && cs(i, d).every((c) => c.pass !== false)).length;
+  const flags = flagLabels(i);
+  let head: string;
+  if (pass === 0) {
+    const count = new Map<string, number>();
+    for (const d of i.designs) for (const c of cs(i, d)) if (c.pass === false) count.set(c.label, (count.get(c.label) ?? 0) + 1);
+    const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    head = `No design passes${main ? `: ${main}` : ""}.`;
+  } else if (pass === n) head = n === 1 ? "The design passes." : n === 2 ? "Both designs pass." : `All ${n} designs pass.`;
+  else head = `${pass} of ${n} design${n === 1 ? "" : "s"} ${pass === 1 ? "passes" : "pass"}.`;
+  if (flags.length === 0) return head;
+  return flags.length === 1 ? `${head} 1 item to check: ${flags[0]}` : `${head} ${flags.length} items to check: ${flags.join("; ")}`;
 }

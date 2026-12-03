@@ -2,6 +2,7 @@
 // plus the GIS-vs-gazette conflict box (R50, D-5).
 import { TOGGLEABLE_RULES, zoneRules } from "../core";
 import type { PanelView } from "./panel";
+import { gloss } from "./gloss";
 
 const EMPTY_MSG = "Draw a valid plot inside the supported zone to see the rules";
 const fmtNum = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, useGrouping: false });
@@ -69,16 +70,20 @@ export class RulesSection {
   private onHover: (id: string | null) => void;
   private list = h("div", { "data-testid": "rules-list" });
   private conflict = h("div", { class: "conflict", "data-testid": "zone-conflict", hidden: "" });
+  private fold = h("summary", {}, "Show all rules and sources");
 
   constructor(onToggle: (id: string, enabled: boolean) => void = () => {}, onHover: (id: string | null) => void = () => {}) {
     this.onToggle = onToggle;
     this.onHover = onHover;
-    this.el = h("section", { class: "card" }, h("h2", {}, "Rules for this plot"), this.conflict, this.list);
+    // D-B20: a disclosure, open by default because the req suite reads rules-list and rule-<id> as visible.
+    this.el = h("section", { class: "card rules" }, h("h2", {}, "Rules for this plot"), this.conflict,
+      h("details", { class: "fold", open: "" }, this.fold, this.list));
   }
 
   render(v: PanelView) {
     const focusedId = (document.activeElement as HTMLElement | null)?.closest?.("[data-testid^=rule-toggle-]")?.getAttribute("data-testid") ?? null;
     this.list.replaceChildren();
+    this.fold.textContent = v.rules.length > 0 ? `All ${v.rules.length} rules and their sources` : "Rules and sources";
     this.renderConflict(v);
     if (v.rules.length === 0) {
       this.list.append(h("p", { class: "muted" }, v.rulesNote ?? EMPTY_MSG));
@@ -89,7 +94,7 @@ export class RulesSection {
     for (const [title, key] of groups) {
       const rs = v.rules.filter((r) => r.affects === key);
       if (rs.length === 0) continue;
-      this.list.append(h("h3", { class: "rgroup" }, title), ...rs.map((r) => this.row(r, key, off, v.highlightRule ?? null, !!v.effectsPending)));
+      this.list.append(h("h3", { class: "rgroup" }, ...gloss(title)), ...rs.map((r) => this.row(r, key, off, v.highlightRule ?? null, !!v.effectsPending)));
     }
     if (focusedId) this.list.querySelector<HTMLElement>(`[data-testid="${focusedId}"]`)?.focus();
   }
@@ -99,7 +104,7 @@ export class RulesSection {
     const isOff = toggleable && (off.includes(r.id) || r.enabled === false);
     const cls = ["rule", isOff ? "off" : "", highlight === r.id ? "highlight" : ""].filter(Boolean).join(" ");
     const row = h("div", { class: cls, "data-testid": `rule-${r.id}`, tabindex: "-1" },
-      h("div", { class: "rtitle" }, r.title,
+      h("div", { class: "rtitle" }, ...gloss(r.title),
         isOff ? h("span", { class: "badge-off" }, "OFF, illustration only") : ""),
       h("div", { class: "rvalue" }, valueText(r.value, r.unit)),
       h("div", { class: "rsrc" }, `${r.source.instrument}, ${r.source.article} · `,
