@@ -38,8 +38,11 @@ export function formatHeadline(i: HeadlineInput): Headline {
   if (i.designsNote) designs = i.designsNote;
   else if (i.designs.length === 0) designs = "No design fits the envelope.";
   else {
-    const pass = i.designs.filter((d) => (i.checks[d.id] ?? []).length > 0 && (i.checks[d.id] ?? []).every((c) => c.pass === true)).length;
-    designs = `${pass} of ${i.designs.length} designs pass all checks`;
+    // A FLAG (e.g. EIA threshold) is advisory, not a failure: pass means no check is FAIL (D-B13).
+    const cs = (d: Design) => i.checks[d.id] ?? [];
+    const pass = i.designs.filter((d) => cs(d).length > 0 && cs(d).every((c) => c.pass !== false)).length;
+    const flagged = i.designs.filter((d) => cs(d).some((c) => c.pass === "flag")).length;
+    designs = `${pass} of ${i.designs.length} designs pass all checks${flagged > 0 ? ` (${flagged} with a flag to review)` : ""}`;
   }
   return { kind: "ready", zoneLine, rows, designs };
 }

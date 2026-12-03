@@ -23,7 +23,11 @@ describe("formatHeadline (D-B13)", () => {
     expect(formatHeadline({ ...base, hasPlot: false })).toEqual({ kind: "empty", text: EMPTY_TEXT });
   });
   it("zero designs pass", () => {
-    const r = formatHeadline({ ...base, checks: { a: [c(false)], b: [c(true), c("flag")] } });
-    expect(r.kind === "ready" && r.designs).toBe("0 of 2 designs pass all checks");
+    const r = formatHeadline({ ...base, checks: { a: [c(false)], b: [c(false), c("flag")] } });
+    expect(r.kind === "ready" && r.designs).toBe("0 of 2 designs pass all checks (1 with a flag to review)");
+  });
+  it("a flag alone is not a failure", () => {
+    const r = formatHeadline({ ...base, checks: { a: [c(true), c("flag")], b: [c(true)] } });
+    expect(r.kind === "ready" && r.designs).toBe("2 of 2 designs pass all checks (1 with a flag to review)");
   });
 });

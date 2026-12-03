@@ -83,6 +83,10 @@ Each envelope rule that can be switched off (high-rise 6 m strip, height plane, 
 
 Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit({ pitch: 60 })` (D-27). On preset 1 (the L plot, envelope and first design, zoom 18, pitch 60, 1440×900, pixel ratio 1) in headless Chromium with SwiftShader software GL the median of three runs is p50 33 ms, p95 50 ms, max 67 ms on a quiet laptop, and p50 50 ms, p95 83 ms, max 150 ms while other test runs load it. Both are over the 33 ms target. SwiftShader is software rendering, so these numbers are an upper bound for a real GPU. A headed browser on a real GPU has not been measured yet, so no number for it is claimed here. The profile puts the cost in the software rasteriser, not in our code: about 5 ms of main-thread work per frame, 0.2 ms of it the three.js pass, and nothing repaints while the scene is still. Below zoom 14 the ~18,000 context buildings are not drawn, since they are 1 to 2 px wide there.
 
+## UI
+
+The top card restates the core's result for the current plot.
+
 ## Limits
 
 - **Road width input.** A typed right-of-way is accepted from 3 to 100 m; anything else is refused with a message and not applied.
