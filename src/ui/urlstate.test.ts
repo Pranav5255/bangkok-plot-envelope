@@ -5,8 +5,8 @@ const L: [number, number][] = [
   [100.5712345, 13.7123456], [100.5719876, 13.7123456], [100.5719876, 13.7129001],
   [100.5715432, 13.7129001], [100.5715432, 13.7133333], [100.5712345, 13.7133333],
 ];
-const full: UrlState = { plot: L, edge: 2, width: 20, type: "office", plan: "draft" };
-const empty: UrlState = { plot: null, edge: null, width: null, type: null, plan: null };
+const full: UrlState = { plot: L, edge: 2, width: 20, type: "office", plan: "draft", blank: [1, 3] };
+const empty: UrlState = { plot: null, edge: null, width: null, type: null, plan: null, blank: null };
 
 function tokenOf(o: unknown, version = 1): string {
   const json = new TextEncoder().encode(JSON.stringify(o));
@@ -23,7 +23,19 @@ describe("urlstate", () => {
       expect(Math.abs(p[0] - L[i][0])).toBeLessThan(1e-7);
       expect(Math.abs(p[1] - L[i][1])).toBeLessThan(1e-7);
     });
-    expect([r.edge, r.width, r.type, r.plan]).toEqual([2, 20, "office", "draft"]);
+    expect([r.edge, r.width, r.type, r.plan, r.blank]).toEqual([2, 20, "office", "draft", [1, 3]]);
+  });
+
+  it("blank-wall edges (D-A10): compact bw=\"1.3\", bad or out-of-range entries dropped, absent = null", () => {
+    const ok = [1005000000, 137000000, 1000, 0, 0, 1000, -1000, 0];
+    expect(decode(tokenOf({ p: ok, bw: "1.3" })).blank).toEqual([1, 3]);
+    expect(decode(tokenOf({ p: ok, bw: "3.1.3.9" })).blank).toEqual([1, 3]);
+    expect(decode(tokenOf({ p: ok, bw: "9" })).blank).toBeNull();
+    expect(decode(tokenOf({ p: ok, bw: "1,3" })).blank).toBeNull();
+    expect(decode(tokenOf({ p: ok, bw: [1, 3] })).blank).toBeNull();
+    expect(decode(tokenOf({ p: ok })).blank).toBeNull();
+    expect(decode(tokenOf({ bw: "1" })).blank).toBeNull(); // no plot, no edges
+    expect(encode({ ...full, blank: [] })).toBe(encode({ ...full, blank: null }));
   });
 
   it("is an opaque fragment token with no readable coordinates", () => {

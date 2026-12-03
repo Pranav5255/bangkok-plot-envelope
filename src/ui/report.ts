@@ -12,6 +12,7 @@ export interface ReportView {
   roadName: string | null;
   roadRowM: number | null;
   roadSource: string | null;
+  blankEdges: number[]; // D-A10: edges marked as blank side walls (road edge excluded)
   type: string;
   rules: Rule[];
   disabledRules: string[];
@@ -57,7 +58,10 @@ export class Report {
       h("div", { class: "rblock", "data-testid": "report-plot" }, h("h2", {}, "Plot"), h("p", {}, areaText(plotArea(v.plot)))),
       h("div", { class: "rblock", "data-testid": "report-zone" }, h("h2", {}, "Zone"),
         h("p", {}, `${v.zoneCode}${zr ? ` · ${zr.nameEn} · ${zr.nameTh}` : ""} · ${planName}`),
-        h("p", {}, `Road: ${v.roadName ?? "none found"} · ${rowTxt} · building type: ${v.type}`)));
+        h("p", {}, `Road: ${v.roadName ?? "none found"} · ${rowTxt} · building type: ${v.type}`,
+          // D-A10: on the same line, so the one-page layout does not grow.
+          ...(v.blankEdges.length ? [" · ", h("span", { "data-testid": "report-blank-walls" },
+            `blank side walls (no windows): edge ${v.blankEdges.map((e) => e + 1).join(", ")}`)] : []))));
     root.append(top);
     if (v.envelope) {
       root.append(h("div", { class: "rblock", "data-testid": "report-envelope" }, h("h2", {}, "Allowed envelope"),
