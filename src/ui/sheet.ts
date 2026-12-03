@@ -6,7 +6,10 @@
 
 export type Snap = "peek" | "half" | "full";
 const ORDER: Snap[] = ["peek", "half", "full"];
-export const PHONE = window.matchMedia("(max-width: 899px)");
+/** Phones (< 900 px). A stub outside the browser, so modules that import this still load in unit tests. */
+export const PHONE: MediaQueryList = typeof window !== "undefined" && window.matchMedia
+  ? window.matchMedia("(max-width: 899px)")
+  : ({ matches: false, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList);
 
 export class BottomSheet {
   readonly handle: HTMLButtonElement;
