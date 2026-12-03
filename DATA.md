@@ -65,13 +65,14 @@ The registry is not a legal survey. The UI should keep the source visible and al
 ## Buildings (D-8, heights extended in D02)
 17,999 Overture footprints intersect the two boxes. 11,007 come from OSM; 6,992 come from other sources (mostly ML footprints).
 
-Height precedence per building: `recorded` > `levels` > `gob25d` > `estimate`.
+Height precedence per building: `recorded` > `levels` > `overture_part` > `gob25d` > `estimate`. `overture_part` (D-B15) only ever replaces a `gob25d` or `estimate` height, never an OSM one.
 
 | height_source | Rule | Count | Share |
 |---|---|---|---|
 | `recorded` | Overture `height` (OSM `height` tag) | 36 | 0.2% |
 | `levels` | `num_floors` × 3.0 m (OSM `building:levels`) | 297 | 1.7% |
-| `gob25d` | Google Open Buildings 2.5D Temporal, 2023 layer: 90th percentile of the `building_height` pixels inside the footprint | 15,556 | 86.4% |
+| `gob25d` | Google Open Buildings 2.5D Temporal, 2023 layer: 90th percentile of the `building_height` pixels inside the footprint | 15,550 | 86.4% |
+| `overture_part` | Overture `building_part` (same release, 2026-11-18.0): the tallest part whose centroid is inside the footprint or that lies at least 50% inside it; the part's `height`, else `num_floors` × 3.0 m. Not applied when it is more than 2× the footprint's GOB p90 (1 case) | 6 | <0.1% |
 | `estimate` | class default: house/commercial 12 m, apartments/residential/hotel 24 m, office 36 m, carport/roof/shed 3 m, unknown 9 m | 2,110 | 11.7% |
 
 Extra properties: `gob_m` is the GOB sample for every building that has one, including those whose height comes from OSM, so the two can be compared. `gob_capped: true` marks samples of 95 m or more. The model clips at 100 m (see "Limits").
@@ -123,7 +124,7 @@ Floor counts come from public condo listings (one link per row; a second listing
 
 | Tower | Floors (source) | Expected (x 3.0 m; 2.9-3.4 m range) | Baked height_m | height_source | GOB sample gob_m | GOB - expected |
 | --- | --- | --- | --- | --- | --- | --- |
-| The Base Park West Sukhumvit 77 | 39 ([src](https://www.thailand-property.com/condo/2247/the-base-park-west-sukhumvit-77)) | 117 m (113-133 m) | 88 m | gob25d | 88 m | -29.0 m |
+| The Base Park West Sukhumvit 77 | 39 ([src](https://www.thailand-property.com/condo/2247/the-base-park-west-sukhumvit-77)) | 117 m (113-133 m) | 147 m | overture_part | 88 m | -29.0 m |
 | Rhythm Sukhumvit 50 | 37 ([src](https://www.thailand-property.com/condo/2012/rhythm-sukhumvit-50)) | 111 m (107-126 m) | 111 m | levels | 92 m | -19.0 m |
 | Ideo Verve Sukhumvit | 30 ([src](https://www.thailand-property.com/condo/1543/ideo-verve-sukhumvit)) | 90 m (87-102 m) | 90 m | levels | 93.5 m | +3.5 m |
 | Q House Condo Sukhumvit 79 | 27 ([src](https://www.ddproperty.com/en/project/5027-q-house-sukhumvit-79)) | 81 m (78-92 m) | 81 m | levels | 86.5 m | +5.5 m |
@@ -133,7 +134,7 @@ Floor counts come from public condo listings (one link per row; a second listing
 
 What this shows:
 - **Towers up to ~30 floors (≤ 100 m): GOB agrees within about 6 m** (Ideo Verve +3.5 m, Q House +5.5 m).
-- **Towers above 100 m: GOB reads 19–46 m low** because of the 100 m ceiling. Five of these six towers have OSM `building:levels`, so the baked height is still right. The Base Park West outline has no levels (its `building:part` has 39, but the bake reads only Overture `building`, not `building_part`). It is baked from GOB at 88 m, against about 117 m expected: the one clear miss. It is not flagged `gob_capped`, because its p90 sits below 95 m (the tower is leaning in the image).
+- **Towers above 100 m: GOB reads 19–46 m low** because of the 100 m ceiling. Five of these six towers have OSM `building:levels`, so the baked height is still right. The Base Park West outline has no levels, but its Overture `building_part` has `height` 147 m and `num_floors` 39, so since D-B15 the bake reads building parts and the tower is baked at 147 m (`overture_part`; it was 88 m from GOB). That is above the 117 m expected from 39 × 3.0 m (and above the 113-133 m range): the part's recorded height is about 3.8 m per floor, so it is the OSM tag's value, not a check against a survey. Treat it as 14-34 m above the listing-based estimate. Five other buildings rose to 90-190 m, one fell from 82 to 78 m, and one footprint with a 167 m part (GOB 82.5 m) was left on GOB (part more than 2× GOB).
 - **Aspire Onnut Station** (37 floors, finished in 2025, about 280 m from BTS On Nut) has **no footprint** in Overture 2026-11-18 or in OSM. The site holds only low ML/OSM footprints from before construction, baked at 7–10 m, so the tower is absent from the 3D context. GOB 2023 predates it too. No source in this bake fixes that. The gap is next to the station, so a reviewer may notice it.
 
 ### Limits (read before trusting a height)
