@@ -316,6 +316,19 @@ function floorLines(slabs: { z: number; polygon: MultiRing }[], bottom: number, 
 const key = (o: unknown) => JSON.stringify(o);
 
 /**
+ * Local metres around `origin` (x east, y north, z up) → MapLibre's mercator frame (y south), as a matrix for the
+ * camera side, never the scene graph (D-B18). The y flip is a mirror; MapLibre's projection matrix carries the
+ * matching mirror of its own (determinant > 0, measured in the browser), so geometry wound CCW-outward in local metres
+ * reaches the screen CCW. Put on a scene group instead, three sees the negative determinant, flips its front face to
+ * CW and culls every outward face: each solid drawn inside out (that was the half-washed design).
+ */
+export function localToMercator(origin: LngLat, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const mc = MercatorCoordinate.fromLngLat(origin, 0);
+  const s = mc.meterInMercatorCoordinateUnits();
+  return out.makeScale(s, -s, s).setPosition(mc.x, mc.y, mc.z);
+}
+
+/**
  * The custom layer. Draw order inside it:
  *  1. the opaque design (writes depth, pushed back with polygonOffset so its floor lines sit on it), its floor lines;
  *  2. the envelope into the depth buffer only (no colour), pushed back a little with polygonOffset;
@@ -336,14 +349,13 @@ export class MassingLayer implements CustomLayerInterface {
   private renderer: THREE.WebGLRenderer | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
-  /** Local metres (y north) → MapLibre's mercator frame (y south). three flips the winding for the mirrored group. */
+  /** Holds both groups. No transform: the y mirror to MapLibre's frame lives in the camera matrix (localToMercator). */
   private readonly root = new THREE.Group();
   private readonly envelopeGroup = new THREE.Group();
   private readonly designGroup = new THREE.Group();
   private origin: LngLat | null = null;
   private envelopeKey = "";
   private designKey = "";
-  private readonly m = new THREE.Matrix4();
   private readonly local = new THREE.Matrix4();
 
   private readonly envelopeDepthMat = new THREE.MeshBasicMaterial({
@@ -361,7 +373,6 @@ export class MassingLayer implements CustomLayerInterface {
 
   constructor(map: MlMap) {
     this.map = map;
-    this.root.scale.set(1, -1, 1);
     this.root.add(this.designGroup, this.envelopeGroup);
     this.scene.add(this.root);
     this.scene.matrixWorldAutoUpdate = true;
@@ -390,9 +401,7 @@ export class MassingLayer implements CustomLayerInterface {
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
     if (!this.renderer || !this.origin || (!this.envelopeGroup.children.length && !this.designGroup.children.length)) return;
-    const mc = MercatorCoordinate.fromLngLat(this.origin, 0);
-    const s = mc.meterInMercatorCoordinateUnits();
-    this.local.makeTranslation(mc.x, mc.y, mc.z).multiply(this.m.makeScale(s, s, s));
+    localToMercator(this.origin, this.local);
     this.camera.projectionMatrix.fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]).multiply(this.local);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
