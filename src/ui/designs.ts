@@ -1,4 +1,4 @@
-// "Concept designs" section: tabs, checklist, reconciliation and the comparison table (B05, D-17).
+// "Concept designs" dock: a checklist column per design, the comparison table and the reconciliation (B05, D-17, D-B22).
 // Every number comes from the core's Design and Check values; nothing is recomputed here except the plot area
 // shown in the reconciliation, which uses the core's own plotArea.
 import { gloss } from "./gloss";
@@ -31,15 +31,30 @@ const val = (v: unknown): string =>
 const BADGE: Record<string, string> = { true: "PASS", false: "FAIL", flag: "FLAG" };
 const badgeOf = (p: boolean | "flag") => BADGE[String(p)];
 
+/** D-B22: short checklist labels for the compact grid; the full core label is in the item's detail and tooltip. */
+const SHORT: Record<string, string> = {
+  far: "FAR", osr: "Open space", permeable: "Permeable", "open-space-bc": "BCA open space",
+  "road-setback": "Road setback", "side-setback": "Side setbacks", "highrise-setback": "High-rise setback",
+  "highrise-gate": "High-rise gate", "height-plane": "Height plane", "condo-tier": "Condo tier",
+  "office-tier": "Office tier", "floor-height": "Floor height", parking: "Parking", eia: "EIA",
+  "blank-side-setback": "Blank side walls",
+};
+const ICON: Record<string, string> = { PASS: "✓", FAIL: "✗", FLAG: "!" };
+const shortLabel = (c: Check) => SHORT[c.id] ?? (c.label.length > 22 ? `${c.label.slice(0, 21)}…` : c.label);
+const detailText = (c: Check) => `${c.label}. Required ${val(c.required)} · actual ${val(c.actual)}. Source: ${c.source.instrument}, ${c.source.article}`;
+
 export class DesignsPanel {
   readonly el: HTMLElement;
   private selected: string | null = null;
-  private checksOpen = true; // open by default: the req suite reads check-<design>-<id> as visible (D-B20)
+  /** The checklist item whose detail is shown, per design (click or focus; for touch, where there is no hover). */
+  private shown: Record<string, string | null> = {};
   private onSelect: (d: Design | null) => void;
+  /** One-line pass summary for the collapsed dock header. */
+  summary = "";
 
   constructor(onSelect: (d: Design | null) => void) {
     this.onSelect = onSelect;
-    this.el = h("section", { class: "card designs" });
+    this.el = h("div", { class: "designs" });
   }
 
   /** The design currently shown, or null. */
@@ -49,46 +64,69 @@ export class DesignsPanel {
 
   render(v: DesignsView) {
     const root = this.el;
-    root.replaceChildren(h("h2", {}, "Concept designs"));
+    root.replaceChildren();
     const sel = this.current(v);
     this.selected = sel?.id ?? null;
     this.onSelect(sel);
-    if (v.note) { root.append(h("p", { class: "muted", "data-testid": "designs-note" }, v.note)); return; }
+    this.summary = "";
+    if (v.note) { root.append(h("p", { class: "muted dock-msg", "data-testid": "designs-note" }, v.note)); return; }
     if (v.emptyReason) {
-      root.append(h("div", { class: "alert", "data-testid": "designs-empty" },
+      root.append(h("div", { class: "alert dock-msg", "data-testid": "designs-empty" },
         h("strong", {}, "No design fits."), ` ${v.emptyReason}`));
       return;
     }
-    if (!sel) { root.append(h("p", { class: "muted" }, "Draw a plot with a road to see concept designs.")); return; }
+    if (!sel) { root.append(h("p", { class: "muted dock-msg" }, "Draw a plot with a road to see two concept designs, their checklists and a comparison.")); return; }
 
-    const tabs = h("div", { class: "tabs", role: "tablist" });
+    // D-B22: one column per design (checklist always visible), then the comparison table. The design's header button
+    // (design-tab-<id>) picks which design the 3D view shows.
+    const grid = h("div", { class: "dock-grid" });
+    grid.style.setProperty("--ncols", String(v.designs.length));
+    const sums: string[] = [];
     for (const d of v.designs) {
+      const cs = v.checks[d.id] ?? [];
+      const passed = cs.filter((c) => c.pass === true).length;
+      sums.push(`${d.name} ${passed}/${cs.length}`);
       const on = d.id === sel.id;
-      const b = h("button", {
-        type: "button", class: `tab${on ? " on" : ""}`, role: "tab", "aria-selected": String(on),
-        "data-testid": `design-tab-${d.id}`,
-      }, d.name);
-      b.addEventListener("click", () => { this.selected = d.id; this.render(v); });
-      tabs.append(b);
+      const tab = h("button", {
+        type: "button", class: `tab${on ? " on" : ""}`, "aria-pressed": String(on),
+        "data-testid": `design-tab-${d.id}`, title: on ? "Shown in 3D" : "Show this design in 3D",
+      }, h("span", { class: "tname" }, d.name), h("span", { class: "tsum" }, `${passed}/${cs.length} pass${on ? " · in 3D" : ""}`));
+      tab.addEventListener("click", () => { this.selected = d.id; this.render(v); });
+      grid.append(h("div", { class: `dcol${on ? " on" : ""}` }, tab, this.checklist(d, cs)));
     }
-    root.append(tabs, this.compare(v), this.checklist(sel, v.checks[sel.id] ?? []), this.reconciliation(sel, v));
+    this.summary = sums.join(" · ");
+    grid.append(h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
+    root.append(grid);
   }
 
   private checklist(d: Design, checks: Check[]): HTMLElement {
-    const box = h("div", { class: "checklist", "data-testid": `checklist-${d.id}` });
-    const fold = h("details", { class: "fold" }, h("summary", {}, `All ${checks.length} checks`), box) as HTMLDetailsElement;
-    fold.open = this.checksOpen;
-    fold.addEventListener("toggle", () => { this.checksOpen = fold.open; });
+    const wrap = h("div", { class: "checkwrap" });
+    const box = h("ul", { class: "checklist", "data-testid": `checklist-${d.id}` });
+    const detail = h("p", { class: "check-detail", "aria-live": "polite" });
+    const show = (c: Check | null) => {
+      this.shown[d.id] = c?.id ?? null;
+      detail.textContent = c ? detailText(c) : "Hover, tap or tab to a check for its required and actual values.";
+      detail.classList.toggle("on", !!c);
+      box.querySelectorAll<HTMLElement>(".check").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.cid === c?.id)));
+    };
     for (const c of checks) {
       const b = badgeOf(c.pass);
-      box.append(h("div", { class: `check ${b.toLowerCase()}`, "data-testid": `check-${d.id}-${c.id}` },
-        h("span", { class: `badge ${b.toLowerCase()}` }, b),
-        h("span", { class: "clabel" }, c.label),
-        h("span", { class: "cvals" }, `required ${val(c.required)} · actual ${val(c.actual)}`),
-        h("span", { class: "csrc" }, `Source: ${c.source.instrument}, ${c.source.article}`)));
+      const item = h("button", {
+        type: "button", class: `check ${b.toLowerCase()}`, "data-testid": `check-${d.id}-${c.id}`, "data-cid": c.id,
+        title: detailText(c), "aria-pressed": "false",
+      },
+        h("span", { class: `ci ${b.toLowerCase()}`, "aria-hidden": "true" }, ICON[b]),
+        h("span", { class: "sr-only" }, `${b}: `),
+        h("span", { class: "clabel" }, shortLabel(c)),
+        h("span", { class: "sr-only" }, ` (required ${val(c.required)}, actual ${val(c.actual)})`));
+      item.addEventListener("click", () => show(this.shown[d.id] === c.id ? null : c));
+      item.addEventListener("focus", () => show(c));
+      box.append(h("li", {}, item));
     }
-    if (!checks.length) box.append(h("p", { class: "muted" }, "No checks returned for this design."));
-    return fold;
+    if (!checks.length) box.append(h("li", { class: "muted" }, "No checks returned for this design."));
+    wrap.append(box, detail);
+    show(checks.find((c) => c.id === this.shown[d.id]) ?? null);
+    return wrap;
   }
 
   private reconciliation(d: Design, v: DesignsView): HTMLElement {
@@ -98,7 +136,7 @@ export class DesignsPanel {
     const open = checks.find((c) => c.id === "osr")?.actual;
     const sum = d.floors.reduce((s, f) => s + f.area, 0);
     return h("div", { class: "recon", "data-testid": "reconciliation" },
-      h("h3", {}, "Reconciliation"),
+      h("h3", {}, `How ${d.name}'s numbers add up`),
       h("p", {}, `GFA = sum of floor areas (${d.floors.length} floors) = ${fmt1.format(sum)} m² (design GFA ${fmt1.format(d.gfa)} m²)`),
       h("p", {}, `FAR = GFA ÷ plot area = ${fmt1.format(d.gfa)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}`),
       h("p", {}, `Open space = plot area − footprint = ${fmt1.format(plotM2)} − ${fmt1.format(d.footprintArea)} = ${typeof open === "number" ? fmt1.format(open) : fmt1.format(plotM2 - d.footprintArea)} m²`));
@@ -115,10 +153,10 @@ export class DesignsPanel {
       ["open-space", "Open space (m²)", (_d, c) => { const a = c.find((x) => x.id === "osr")?.actual; return typeof a === "number" ? fmt0.format(a) : "—"; }],
       ["passes", "Checks passed", (_d, c) => `${c.filter((x) => x.pass === true).length}/${c.length}`],
     ];
-    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col" }, d.name)));
+    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col", title: d.name }, d.name)));
     const body = rows.map(([m, label, f]) => h("tr", {}, h("th", { scope: "row" }, label),
       ...v.designs.map((d) => h("td", { "data-testid": `compare-${m}-${d.id}` }, f(d, v.checks[d.id] ?? [])))));
-    return h("div", { class: "compare-wrap" }, h("h3", {}, "Compare designs"),
+    return h("div", { class: "compare-wrap" },
       h("table", { class: "compare", "data-testid": "design-compare" }, h("thead", {}, head), h("tbody", {}, ...body)));
   }
 }

@@ -1,4 +1,5 @@
-// Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
+// The panels around the map (D-B22): top bar tools, left inputs, right rules, floating result card.
+// Every value shown comes from the core or the baked data; nothing is typed in by hand.
 import { MAX_ROW_M, MIN_ROW_M, plotArea, thaiUnits, zoneRules, type BuildingType, type Check, type Design, type Envelope, type Plan, type Rule } from "../core";
 import { BUILDINGS_CREDIT, ESTIMATED_COLOUR, MEASURED_COLOUR } from "./buildings3d";
 import { RulesSection } from "./rules";
@@ -77,6 +78,15 @@ export interface PanelHandlers {
   onPreset: (preset: Preset) => void;
   onRuleToggle: (id: string, enabled: boolean) => void;
   onRuleHover: (id: string | null) => void;
+}
+
+/** Where each part of the panel goes (D-B22). */
+export interface PanelSlots {
+  top: HTMLElement;      // top bar
+  left: HTMLElement;     // inputs column body
+  right: HTMLElement;    // rules column body
+  card: HTMLElement;     // floating result card (headline-card)
+  mapWrap: HTMLElement;  // the map's positioned wrapper, for the drawing hint
 }
 
 /** "ถนนสุขุมวิท (Sukhumvit Road)"; falls back to the BMA name, then the OSM class. */
@@ -168,11 +178,19 @@ export class Panel {
   private blankKey = "";
   private onBlankWall: PanelHandlers["onBlankWall"];
   private shownOverride: number | null = null;
+  private exLabel: HTMLElement;
+  private drawHint: HTMLElement;
+  private sharePop: HTMLElement;
+  private hlZone: HTMLElement = h("span", { class: "hl-zone" });
+  /** Where the measure tool puts its button (D-B22). */
+  readonly measureSlot: HTMLElement = h("span", { class: "measure-slot" });
+  /** The legend block; the app puts the assumptions block before it. */
+  readonly legendEl: HTMLElement;
 
-  constructor(root: HTMLElement, handlers: PanelHandlers, presets: Preset[]) {
+  constructor(slots: PanelSlots, handlers: PanelHandlers, presets: Preset[]) {
     this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
     this.onBlankWall = handlers.onBlankWall;
-    this.drawBtn = h("button", { type: "button", class: "btn primary", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
+    this.drawBtn = h("button", { type: "button", class: "btn primary draw-btn", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
     this.drawBtn.addEventListener("click", handlers.onDraw);
     const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
     this.undoBtn = h("button", { type: "button", class: "btn", "data-testid": "draw-undo", title: `Undo (${mac ? "⌘Z" : "Ctrl+Z"}); redo with ${mac ? "⌘⇧Z" : "Ctrl+Shift+Z"}` }, "Undo") as HTMLButtonElement;
@@ -199,7 +217,7 @@ export class Panel {
       h("span", { class: "cite" }, " Source: BMA Plan4Bangkok, ",
         h("a", { href: "https://plan4bangkok.com/process/", target: "_blank", rel: "noopener" }, "plan4bangkok.com/process"), "."));
 
-    this.printBtn = h("button", { type: "button", class: "btn small print-btn", "data-testid": "report-print" }, "Print report") as HTMLButtonElement;
+    this.printBtn = h("button", { type: "button", class: "btn tool print-btn", "data-testid": "report-print" }, "Print report") as HTMLButtonElement;
     this.printBtn.addEventListener("click", () => window.print());
     this.area = h("p", { class: "value", "data-testid": "plot-area" }, "No plot yet");
     this.error = h("p", { class: "alert", role: "alert", "data-testid": "plot-error", hidden: "" });
@@ -247,7 +265,7 @@ export class Panel {
       h("p", { class: "row" }, this.roadWidth, " · ", this.roadSource),
       this.guessChip,
       this.conflict,
-      h("div", { class: "field" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
+      h("div", { class: "field stack" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
       h("div", { class: "field" }, h("label", { for: "road-width-input" }, "Right-of-way (m)"), this.widthInput),
       this.widthMsg,
       this.blankBox,
@@ -255,14 +273,25 @@ export class Panel {
       this.station);
 
     // Share link (R33, D-13): built on click, never written to the address bar.
-    this.shareBtn = h("button", { type: "button", class: "btn", "data-testid": "share-button" }, "Copy share link") as HTMLButtonElement;
+    this.shareBtn = h("button", { type: "button", class: "btn tool", "data-testid": "share-button", "aria-haspopup": "dialog", "aria-expanded": "false" }, "Share") as HTMLButtonElement;
     this.shareInput = h("input", { type: "text", readonly: "", "aria-label": "Share link", "data-testid": "share-link" }) as HTMLInputElement;
     this.shareInput.readOnly = true;
     this.shareInput.addEventListener("focus", () => this.shareInput.select());
     this.shareStatus = h("p", { class: "hint", role: "status" });
+    // D-B22: the link field lives in a small popover under the Share button; Esc or a click outside closes it.
+    this.sharePop = h("div", { class: "share-pop", role: "dialog", "aria-label": "Share link", hidden: "" },
+      h("p", { class: "share-h" }, "Link to this plot and its settings"), this.shareInput, this.shareStatus);
+    const closePop = () => { this.sharePop.hidden = true; this.shareBtn.setAttribute("aria-expanded", "false"); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !this.sharePop.hidden) { closePop(); this.shareBtn.focus(); } });
+    document.addEventListener("pointerdown", (e) => {
+      const t = e.target as Node | null;
+      if (!this.sharePop.hidden && t && !this.sharePop.contains(t) && !this.shareBtn.contains(t)) closePop();
+    });
     this.shareBtn.addEventListener("click", async () => {
       const link = handlers.onShare();
       if (!link) return;
+      this.sharePop.hidden = false;
+      this.shareBtn.setAttribute("aria-expanded", "true");
       this.shareInput.value = link;
       this.shareStatus.textContent = "Select and copy";
       try {
@@ -272,9 +301,10 @@ export class Panel {
     });
 
     // Presets (R37): one click loads a real plot through the same path as __app.setPlot.
-    const presetList = h("div", { class: "presets" }, ...presets.map((p, i) => {
-      const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}` },
-        h("span", { class: "pname" }, p.label), h("small", { class: "pnote" }, p.note)) as HTMLButtonElement;
+    // D-B22: a segmented control in the top bar, short names; the full name and zone are the tooltip.
+    const presetList = h("div", { class: "presets", role: "group", "aria-label": "Example plots" }, ...presets.map((p, i) => {
+      const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}`, title: `${p.label} (${p.note})` },
+        h("span", { class: "pname" }, p.short)) as HTMLButtonElement;
       b.addEventListener("click", () => handlers.onPreset(p));
       return b;
     }));
@@ -289,31 +319,53 @@ export class Panel {
     this.legendDate = h("p", { class: "hint", "data-testid": "data-date" });
     this.legendHidden = h("p", { class: "hint", hidden: "" });
 
-    root.append(
-      h("header", { class: "head" },
-        h("div", { class: "title-row" }, h("h1", {}, "What can I build here?"), this.printBtn),
-        h("p", { class: "muted" }, "Draw a plot in Bangkok (On Nut / Phrom Phong) to see what you may build: rules with legal sources, the 3D allowed envelope, and two concept designs.")),
-      h("section", { class: "card headline", "data-testid": "headline-card" }, h("h2", {}, "Result"), this.headline),
-      h("section", { class: "card" }, h("div", { class: "draw-row" }, this.drawBtn, this.undoBtn),
-        h("p", { class: "hint" }, "Click once per corner — the ruler shows the edge length. Click the first corner to close. Backspace or Ctrl+Z undoes a corner; Esc cancels."),
-        this.status),
-      h("section", { class: "card" }, h("h2", {}, "Example plots"), h("p", { class: "hint" }, "New here? Start with an example."), presetList),
-      h("section", { class: "card" }, this.shareBtn, this.shareInput, this.shareStatus),
+    this.exLabel = h("span", { class: "ex-label" }, "New here? Start with an example.");
+    this.drawHint = h("p", { class: "draw-hint", role: "status", hidden: "" },
+      "Click once per corner (the ruler shows the edge length). Click the first corner to close. Backspace or Ctrl+Z undoes a corner; Esc cancels.");
+
+    slots.top.append(
+      h("h1", { class: "brand", title: "Bangkok (On Nut / Phrom Phong): rules with legal sources, the 3D allowed envelope and two concept designs" }, "What can I build here?"),
+      h("div", { class: "draw-row" }, this.drawBtn, this.undoBtn),
+      h("div", { class: "examples" }, this.exLabel, presetList),
+      h("div", { class: "tools" }, this.measureSlot, this.printBtn, h("div", { class: "share-wrap" }, this.shareBtn, this.sharePop)),
+    );
+    slots.mapWrap.append(this.drawHint);
+
+    // Floating result card (D-B13, D-B20, D-B22): minimises to its sentence.
+    const hlToggle = h("button", { type: "button", class: "region-toggle hl-toggle", "data-testid": "toggle-headline", "aria-expanded": "true" }) as HTMLButtonElement;
+    const paintHl = (open: boolean) => {
+      hlToggle.setAttribute("aria-expanded", String(open));
+      hlToggle.textContent = open ? "–" : "+";
+      hlToggle.title = open ? "Minimise the result to its sentence" : "Show the full result";
+      hlToggle.setAttribute("aria-label", hlToggle.title);
+      slots.card.classList.toggle("min", !open);
+    };
+    hlToggle.addEventListener("click", () => paintHl(slots.card.classList.contains("min")));
+    paintHl(true);
+    slots.card.append(h("div", { class: "hl-head" }, h("h2", {}, "Result"), this.hlZone, hlToggle), this.headline);
+
+    this.legendEl = h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings and data"),
+      h("ul", { class: "swatches" },
+        swatch(MEASURED_COLOUR, "Measured height (OSM / Overture / Google Open Buildings 2.5D)"),
+        swatch(ESTIMATED_COLOUR, "Estimated height (class default)")),
+      this.legendShare, this.legendHidden, this.legendDate,
+      h("p", { class: "credit" }, BUILDINGS_CREDIT));
+
+    slots.left.append(
+      this.status,
+      h("section", { class: "card" }, h("h2", {}, "Plot"), this.area, this.error,
+        h("div", { class: "zone-wrap" }, this.zone), this.warning),
       h("section", { class: "card" },
         h("div", { class: "field" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
         h("div", { class: "field" }, h("label", { for: "plan-select" }, "Town plan"), this.planSel),
         this.banner),
-      h("section", { class: "card" }, h("h2", {}, "Plot area"), this.area, this.error),
-      h("section", { class: "card" }, h("h2", {}, "Zone"), this.zone, this.warning),
       h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
-      h("section", { class: "card" }, h("h2", {}, ...gloss("Allowed envelope")), this.envelope),
+      this.legendEl,
+    );
+
+    slots.right.append(
+      h("section", { class: "card env-card" }, h("h2", {}, ...gloss("Allowed envelope")), this.envelope),
       this.rulesSec.el,
-      h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings (3D)"),
-        h("ul", { class: "swatches" },
-          swatch(MEASURED_COLOUR, "Measured height (OSM / Overture / Google Open Buildings 2.5D)"),
-          swatch(ESTIMATED_COLOUR, "Estimated height (class default)")),
-        this.legendShare, this.legendHidden, this.legendDate,
-        h("p", { class: "credit" }, BUILDINGS_CREDIT)),
     );
   }
 
@@ -323,7 +375,9 @@ export class Panel {
     this.drawBtn.disabled = v.drawing;
     this.undoBtn.disabled = !v.canUndo;
     this.shareBtn.disabled = !v.hasPlot;
-    this.shareBtn.title = v.hasPlot ? "" : "Draw a plot first";
+    this.shareBtn.title = v.hasPlot ? "Copy a link to this plot" : "Draw a plot first";
+    this.exLabel.textContent = v.hasPlot ? "Examples" : "New here? Start with an example.";
+    this.drawHint.hidden = !v.drawing;
     this.planSel.value = v.plan;
     this.typeSel.value = v.type;
     this.banner.hidden = v.plan !== "draft";
@@ -381,14 +435,16 @@ export class Panel {
       roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending, type: v.type,
     });
     this.headline.replaceChildren();
-    if (r.kind !== "ready") { this.headline.append(h("p", { class: r.kind === "empty" ? "muted" : "" }, r.text)); return; }
+    this.hlZone.textContent = r.kind === "ready" ? r.zoneLine : "";
+    if (r.kind !== "ready") { this.headline.append(h("p", { class: `hl-sentence${r.kind === "empty" ? " muted" : ""}` }, r.text)); return; }
+    // D-B22: sentence first (kept when minimised), then the verdict and three chips (max GFA, FAR, max height).
     this.headline.append(
       h("p", { class: "hl-sentence", "data-testid": "headline-sentence" }, r.sentence),
-      h("p", { class: "hl-verdict", "data-testid": "headline-verdict" }, r.verdict),
-      h("p", { class: "hl-zone" }, h("strong", {}, r.zoneLine)),
-      ...r.rows.map((x) => h("div", { class: "kv" }, h("span", { class: "k" }, ...gloss(x.k)), h("span", { class: "v" }, x.v))),
-      h("p", { class: "hl-designs sr-only", "data-testid": "headline-designs" }, r.designs),
-      ...(r.estimated ? [h("p", { class: "hl-estimated" }, "road width estimated")] : []));
+      h("div", { class: "hl-more" },
+        h("p", { class: "hl-verdict", "data-testid": "headline-verdict" }, r.verdict),
+        h("div", { class: "hl-chips" }, ...r.rows.map((x) => h("div", { class: "chip" }, h("span", { class: "k" }, ...gloss(x.k)), h("span", { class: "v" }, x.v)))),
+        h("p", { class: "hl-designs sr-only", "data-testid": "headline-designs" }, r.designs),
+        ...(r.estimated ? [h("p", { class: "hl-estimated" }, "Road width estimated: check it in the Road box")] : [])));
   }
 
   private renderLegend(b: BuildingsView) {
