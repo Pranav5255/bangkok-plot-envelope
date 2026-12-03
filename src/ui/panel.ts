@@ -1,10 +1,11 @@
 // Right-hand panel. Every value shown comes from the core or the baked data; nothing is typed in by hand.
-import { MAX_ROW_M, MIN_ROW_M, plotArea, thaiUnits, zoneRules, type BuildingType, type Envelope, type Plan, type Rule } from "../core";
+import { MAX_ROW_M, MIN_ROW_M, plotArea, thaiUnits, zoneRules, type BuildingType, type Check, type Design, type Envelope, type Plan, type Rule } from "../core";
 import { BUILDINGS_CREDIT, ESTIMATED_COLOUR, MEASURED_COLOUR } from "./buildings3d";
 import { RulesSection } from "./rules";
 import type { RoadProps } from "./data";
 import type { Preset } from "./presets";
 import type { SiteResult } from "./site";
+import { formatHeadline } from "./headline";
 
 export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
 
@@ -28,6 +29,9 @@ export interface PanelView {
   highlightRule: string | null;
   gis: { far: number; osr: number } | null; // raw GIS attributes of the plot's zone (D-5)
   envelopeNote: string | null;
+  designs?: Design[];
+  checks?: Record<string, Check[]>;
+  designsNote?: string | null;
   buildings: BuildingsView;
 }
 
@@ -99,6 +103,7 @@ export function parseWidthInput(raw: string): WidthParse {
   return { kind: "ok", value: v };
 }
 
+const fmtOverride = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4, useGrouping: false }); // D-B13: never exponent notation
 const fmt1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtWah = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 
@@ -147,6 +152,7 @@ export class Panel {
   private station: HTMLElement;
   private roadBody: HTMLElement;
   private roadEmpty: HTMLElement;
+  private headline: HTMLElement = h("div", { class: "headline-body" });
   private edgeKey = "";
   private shownOverride: number | null = null;
 
@@ -175,7 +181,7 @@ export class Panel {
       h("span", { class: "cite" }, " Source: BMA Plan4Bangkok, ",
         h("a", { href: "https://plan4bangkok.com/process/", target: "_blank", rel: "noopener" }, "plan4bangkok.com/process"), "."));
 
-    this.printBtn = h("button", { type: "button", class: "btn print-btn", "data-testid": "report-print" }, "Print report") as HTMLButtonElement;
+    this.printBtn = h("button", { type: "button", class: "btn small print-btn", "data-testid": "report-print" }, "Print report") as HTMLButtonElement;
     this.printBtn.addEventListener("click", () => window.print());
     this.area = h("p", { class: "value", "data-testid": "plot-area" }, "No plot yet");
     this.error = h("p", { class: "alert", role: "alert", "data-testid": "plot-error", hidden: "" });
@@ -194,9 +200,10 @@ export class Panel {
     this.widthMsg = h("p", { class: "alert", role: "alert", hidden: "" });
     const apply = () => {
       const p = parseWidthInput(this.widthInput.value);
-      if (p.kind === "error") {
+      const bad = this.widthInput.validity.badInput; // type=number blanks unparsable text; value is "" but the box is not empty
+      if (bad || p.kind === "error") {
         this.widthMsg.hidden = false;
-        this.widthMsg.textContent = p.message;
+        this.widthMsg.textContent = p.kind === "error" ? p.message : `Right-of-way must be between ${MIN_ROW_M} and ${MAX_ROW_M} m. The value was not applied.`;
         this.widthInput.setAttribute("aria-invalid", "true");
         return;
       }
@@ -206,6 +213,7 @@ export class Panel {
     };
     this.widthInput.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
     this.widthInput.addEventListener("change", apply);
+    this.widthInput.addEventListener("input", () => { if (this.widthInput.validity.badInput) apply(); });
     this.edgeSel = h("select", { "data-testid": "road-edge-select", id: "road-edge-select" }) as HTMLSelectElement;
     this.edgeSel.addEventListener("change", () => {
       const i = Number(this.edgeSel.value);
@@ -261,9 +269,9 @@ export class Panel {
 
     root.append(
       h("header", { class: "head" },
-        h("h1", {}, "What can I build here?"),
-        this.printBtn,
-        h("p", { class: "muted" }, "Draw a plot in On Nut or Phrom Phong, Bangkok, to see its zone and the rules that apply.")),
+        h("div", { class: "title-row" }, h("h1", {}, "What can I build here?"), this.printBtn),
+        h("p", { class: "muted" }, "Draw a plot in Bangkok (On Nut / Phrom Phong) to see what you may build: rules with legal sources, the 3D allowed envelope, and two concept designs.")),
+      h("section", { class: "card headline", "data-testid": "headline-card" }, h("h2", {}, "Result"), this.headline),
       h("section", { class: "card" }, this.drawBtn,
         h("p", { class: "hint" }, "Click the map once per corner, then click the first corner to close. Drag a corner to move it."),
         this.status),
@@ -333,10 +341,27 @@ export class Panel {
       this.zone.append(h("span", { class: "muted" }, "—"));
     }
 
+    this.renderHeadline(v, err);
     this.renderRoad(v.road);
     this.renderEnvelope(v);
     this.rulesSec.render(v);
     this.renderLegend(v.buildings);
+  }
+
+  private renderHeadline(v: PanelView, err: string | null) {
+    const one = v.hasPlot && !v.invalidReason && !v.zonesPending && v.site?.kind === "one" ? v.site : null;
+    const reason = err ?? (v.site?.kind === "multi" && v.hasPlot && !v.invalidReason ? this.warning.textContent : null)
+      ?? v.envelopeNote ?? (v.zonesPending ? "Loading zones…" : null) ?? (v.road?.note ? "Allowed envelope: needs the road edge and its width." : null);
+    const r = formatHeadline({
+      hasPlot: v.hasPlot, zoneCode: one ? one.code : null, zone: one ? zoneRules(v.plan, one.code) : null,
+      envelope: one ? v.envelope : null, designs: v.designs ?? [], checks: v.checks ?? {}, designsNote: v.designsNote ?? null, reason,
+    });
+    this.headline.replaceChildren();
+    if (r.kind !== "ready") { this.headline.append(h("p", { class: r.kind === "empty" ? "muted" : "" }, r.text)); return; }
+    this.headline.append(
+      h("p", { class: "hl-zone" }, h("strong", {}, r.zoneLine)),
+      ...r.rows.map((x) => h("div", { class: "kv" }, h("span", { class: "k" }, x.k), h("span", { class: "v" }, x.v))),
+      h("p", { class: "hl-designs" }, r.designs));
   }
 
   private renderLegend(b: BuildingsView) {
@@ -374,7 +399,7 @@ export class Panel {
       this.roadSource.textContent = "";
     } else {
       this.roadName.textContent = r.name ?? "—";
-      this.roadWidth.textContent = r.override != null ? `${String(r.override)} m right-of-way (typed)`
+      this.roadWidth.textContent = r.override != null ? `${fmtOverride.format(r.override)} m right-of-way (typed)`
         : r.rowM != null ? `${fmtM.format(r.rowM)} m right-of-way` : "width unknown";
       this.roadSource.textContent = r.source ?? "no source";
     }
@@ -398,8 +423,10 @@ export class Panel {
     this.edgeSel.value = r.roadEdge == null ? "" : String(r.roadEdge);
 
     // Keep what the user is typing, unless the override changed underneath it (applied, or cleared by a new plot).
-    if (document.activeElement !== this.widthInput || r.override !== this.shownOverride) {
-      this.widthInput.value = r.override != null ? String(r.override) : "";
+    // D-B13: while the range error is showing, the text and the error stay together.
+    const errShown = !this.widthMsg.hidden;
+    if (r.override !== this.shownOverride || (document.activeElement !== this.widthInput && !errShown)) {
+      this.widthInput.value = r.override != null ? fmtOverride.format(r.override) : "";
       if (r.override !== this.shownOverride) { this.widthMsg.hidden = true; this.widthInput.removeAttribute("aria-invalid"); }
     }
     this.shownOverride = r.override;
