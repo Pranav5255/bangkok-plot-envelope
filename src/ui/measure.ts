@@ -17,7 +17,8 @@ export class MeasureTool {
   private result: HTMLElement;
   private hint: HTMLElement;
 
-  constructor(private map: MlMap, container: HTMLElement) {
+  /** `onStart` runs when measuring begins, so the app can leave drawing mode first. */
+  constructor(private map: MlMap, container: HTMLElement, private onStart: () => void = () => {}) {
     const box = document.createElement("div");
     box.className = "measure-box";
     this.btn = document.createElement("button");
@@ -46,6 +47,7 @@ export class MeasureTool {
   get isActive() { return this.active; }
 
   start() {
+    this.onStart();
     this.active = true;
     this.pts = [];
     this.btn.setAttribute("aria-pressed", "true");

@@ -15,6 +15,8 @@ export class PlotDrawer {
   private pending: LngLatRing = [];
   private drawing = false;
   private drag: { i: number; dx: number; dy: number } | null = null;
+  /** Set by the app: true while the measure tool owns the map, so clicks and vertex drags are ignored (D-B16). */
+  blocked: () => boolean = () => false;
 
   constructor(
     private map: MlMap,
@@ -30,8 +32,8 @@ export class PlotDrawer {
     map.on("mousemove", (e) => this.onMove(e));
     map.on("mouseup", () => this.endDrag());
     window.addEventListener("mouseup", () => this.endDrag());
-    map.on("mouseenter", "plot-vertex", () => { if (!this.drawing) map.getCanvas().style.cursor = "move"; });
-    map.on("mouseleave", "plot-vertex", () => { if (!this.drawing && !this.drag) map.getCanvas().style.cursor = ""; });
+    map.on("mouseenter", "plot-vertex", () => { if (!this.drawing && !this.blocked()) map.getCanvas().style.cursor = "move"; });
+    map.on("mouseleave", "plot-vertex", () => { if (!this.drawing && !this.drag && !this.blocked()) map.getCanvas().style.cursor = ""; });
     window.addEventListener("keydown", (e) => { if (e.key === "Escape" && this.drawing) this.cancel(); });
   }
 
@@ -86,7 +88,7 @@ export class PlotDrawer {
   }
 
   private onClick(e: MapMouseEvent) {
-    if (!this.drawing) return;
+    if (!this.drawing || this.blocked()) return;
     const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
     if (this.pending.length >= 3) {
       const first = this.map.project(this.pending[0]);
@@ -104,7 +106,7 @@ export class PlotDrawer {
   }
 
   private onVertexDown(e: MapLayerMouseEvent) {
-    if (this.drawing || !this.ring) return;
+    if (this.drawing || this.blocked() || !this.ring) return;
     const i = Number(e.features?.[0]?.properties?.i);
     if (!Number.isInteger(i) || i < 0 || i >= this.ring.length) return;
     e.preventDefault();

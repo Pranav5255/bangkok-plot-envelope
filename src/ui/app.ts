@@ -526,7 +526,8 @@ export function boot() {
       },
       (drawing) => { s.drawing = drawing; render(); },
     );
-    measure = new MeasureTool(map, mapEl);
+    measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); });
+    drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);
     if (drawPending) { drawPending = false; drawer.start(); }
     layers.placeMassing(); // the plot layers now exist: put the 3D massing under the vertices, above the outline
