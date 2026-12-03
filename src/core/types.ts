@@ -24,6 +24,12 @@ export interface SiteContext {
   // that is not a finite number ≥ 0 are ignored; of the rest only the first 3 are used. Omitted or [] = one road,
   // exactly as before. The high-rise gate and the size tiers still use the main road (roadEdge, roadRowM).
   extraRoads?: { edge: number; rowM: number }[];
+  // Blank side walls (DECISIONS D-A10): plot edges whose wall facing the neighbour is blank (no windows, doors, vents
+  // or light openings; MR55 ข้อ 1 as amended by MR68). Such an edge takes 1 m (H ≤ 15 m) or 2 m (15 < H < 23 m)
+  // instead of 2 m / 3 m (BKK ข้อ 55; MR55 ข้อ 50 ¶2). No effect on a high-rise or extra-large building (MR33 ข้อ 4:
+  // 6 m all round). Entries that are not an integer in range, a road edge (roadEdge or a used extraRoads edge) or a
+  // repeat are ignored. Omitted or [] = every wall has openings, exactly as before.
+  blankWallEdges?: number[];
 }
 
 export interface ZoneRules {
@@ -39,7 +45,7 @@ export interface ZoneRules {
 export type RuleId =
   | "far" | "osr" | "permeable" | "open-space-bc" | "road-setback" | "side-setback" | "highrise-setback"
   | "highrise-gate" | "height-plane" | "condo-tier" | "office-tier" | "floor-height" | "parking" | "eia"
-  | "lowrise-height";
+  | "lowrise-height" | "blank-side-setback";
 
 export interface RuleSource { instrument: string; article: string; url: string }
 

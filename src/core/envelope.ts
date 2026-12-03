@@ -6,7 +6,8 @@
 import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, MAX_ROW_M, lowRiseTopM, minFloorHeightM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  BLANK_WALL_LOW_M, blankSideSetbackM, condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, MAX_ROW_M, lowRiseTopM, minFloorHeightM, officeTier,
+  officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
 import { zoneRules } from "./zones";
@@ -71,12 +72,30 @@ export function roadEdges(ctx: SiteContext, n: number): RoadEdge[] {
   }
   return out;
 }
+
+/**
+ * Blank side walls (DECISIONS D-A10): the usable ctx.blankWallEdges of an `n`-edge plot, ascending. An entry is
+ * skipped if it is not an integer in [0, n), is a road edge (`roads`, from roadEdges), or repeats. Never throws.
+ */
+export function blankEdges(ctx: SiteContext, n: number, roads: RoadEdge[] = roadEdges(ctx, n)): number[] {
+  if (!Array.isArray(ctx.blankWallEdges)) return [];
+  const out = new Set<number>();
+  for (const e of ctx.blankWallEdges as unknown[]) {
+    if (typeof e !== "number" || !Number.isInteger(e) || e < 0 || e >= n) continue;
+    if (roads.some((r) => r.edge === e)) continue;
+    out.add(e);
+  }
+  return [...out].sort((a, b) => a - b);
+}
 const segLen = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** One way to build on the plot: a height class with its side setback, road setback and height limit. */
 interface Scheme {
-  kind: "high" | "mid" | "low";
-  side: number;         // every non-road edge
+  // "mid15": 9 m < H ≤ 15 m, offered only when the plot has blank side walls (D-A10): their setback is 1 m up to
+  // 15 m (BKK ข้อ 55) but 2 m in the "mid" class above it.
+  kind: "high" | "mid" | "mid15" | "low";
+  side: number;         // every non-road edge with openings
+  blank: number;        // every blank-wall edge (ctx.blankWallEdges, D-A10); = side for the high class
   roads: number[];      // each road edge (same order as roadEdges) before the height plane
   sideId: "side-setback" | "highrise-setback";
   roadId: "road-setback" | "side-setback" | "highrise-setback";
@@ -95,9 +114,10 @@ interface Sliced { floors: EnvelopeFloor[]; planeCut: boolean; heightCut: boolea
  */
 interface PlaneOff { topM: number; capM2: number }
 
-function slice(ctx: SiteContext, roads: RoadEdge[], s: Scheme, f2f: number, planeOff: PlaneOff | null): Sliced {
+function slice(ctx: SiteContext, roads: RoadEdge[], blanks: number[], s: Scheme, f2f: number, planeOff: PlaneOff | null): Sliced {
   const plot = ctx.plot, n = plot.length;
   const dist = plot.map(() => s.side);
+  for (const i of blanks) dist[i] = s.blank;
   roads.forEach((r, k) => { dist[r.edge] = s.roads[k]; });
   // Base footprint with the fixed setbacks; each level then only removes wider road-edge buffers, and the
   // levels shrink monotonically, so level n+1 = level n − ∪ buffer(road edge k, d_k,{n+1}).
@@ -152,7 +172,9 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * the same as with no disabledRules at all.
  * Corner plots (ctx.extraRoads, DECISIONS D-A07): every road edge (roadEdges) takes its own ข้อ 41 setback and its own
  * ข้อ 44 plane from its own ROW, exactly as the main road; a switched-off road-setback or height-plane covers them
- * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope.
+ * all. The high-rise gate, frontage and size tiers still use the main road. No extra road = the one-road envelope. * Blank side walls (ctx.blankWallEdges, DECISIONS D-A10): in the mid and low classes a blank edge takes 2 m / 1 m
+ * (blankSideSetbackM) instead of 3 m / 2 m, and a ≤ 15 m class (1 m on blank edges) is tried between them. The
+ * high class keeps 6 m on every side. No blank edge = the envelope as before.
  */
 export function computeEnvelope(ctx: SiteContext): Envelope {
   const rules = zoneRules(ctx.plan, ctx.zoneCode);
@@ -173,6 +195,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   const W = Math.max(0, ctx.roadRowM);
   // The main road first; corner plots add up to MAX_EXTRA_ROADS more, each with its own ROW (types.ts extraRoads).
   const roads = roadEdges(ctx, n);
+  // Blank side walls (D-A10): never a road edge. With none, every scheme below is exactly what it was before.
+  const blanks = blankEdges(ctx, n, roads);
   const plotM2 = plotArea(plot);
   const frontageM = segLen(plot[ctx.roadEdge], plot[(ctx.roadEdge + 1) % n]);
   const farCap = rules.far * plotM2;
@@ -197,13 +221,15 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   if (highAllowed && !lowRiseCap) {
     if (off.has("highrise-setback")) {
       // MR33 ข้อ 4 off: the MR55 ข้อ 50 side setback (3 m, its class above 9 m) and the ข้อ 41 road setback.
+      // A blank wall makes no difference here (D-A10): the what-if keeps one side value for the high class.
       const side = sideSetbackM(HIGH_RISE_M - 1);
-      schemes.push({ kind: "high", side, sideId: "side-setback", ...roadOf(side, "side-setback", tall(HIGH_RISE_M, 8)), fits: () => true });
+      schemes.push({ kind: "high", side, blank: side, sideId: "side-setback", ...roadOf(side, "side-setback", tall(HIGH_RISE_M, 8)), fits: () => true });
     } else {
       // MR33 ข้อ 4: 6 m from every boundary, the road edges included (more if ข้อ 41 asks for more).
+      // Blank walls too (D-A10): MR33 ข้อ 4 does not depend on openings.
       const side = sideSetbackM(HIGH_RISE_M);
       schemes.push({
-        kind: "high", side, roads: tall(HIGH_RISE_M, 8).map((d) => (off.has("road-setback") ? side : Math.max(side, d))),
+        kind: "high", side, blank: side, roads: tall(HIGH_RISE_M, 8).map((d) => (off.has("road-setback") ? side : Math.max(side, d))),
         sideId: "highrise-setback", roadId: "highrise-setback", fits: () => true,
       });
     }
@@ -213,14 +239,28 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   if (midTop > 9) {
     const side = sideSetbackM(midTop);
     schemes.push({
-      kind: "mid", side, sideId: "side-setback", ...roadOf(side, "side-setback", tall(midTop, Math.round(midTop / f2f))),
+      kind: "mid", side, blank: blankSideSetbackM(midTop), sideId: "side-setback",
+      ...roadOf(side, "side-setback", tall(midTop, Math.round(midTop / f2f))),
       fits: (t) => t < HIGH_RISE_M,
+    });
+  }
+  // D-A10: a blank wall's setback depends on the building's TOTAL height (1 m up to 15 m, 2 m above, BKK ข้อ 55), so
+  // with blank edges a class that stops at 15 m can beat the taller "mid" class on a narrow plot. Its wall-with-
+  // openings sides are the mid class's (3 m above 9 m), so without blank edges it could never beat "mid": not offered.
+  const top15 = Math.floor((BLANK_WALL_LOW_M + 1e-9) / f2f) * f2f; // highest floor top ≤ 15 m
+  if (blanks.length > 0 && top15 > 9 && top15 < midTop && blankSideSetbackM(midTop) !== blankSideSetbackM(top15)) {
+    const side = sideSetbackM(top15);
+    schemes.push({
+      kind: "mid15", side, blank: blankSideSetbackM(top15), sideId: "side-setback",
+      ...roadOf(side, "side-setback", tall(top15, Math.round(top15 / f2f))),
+      fits: (t) => t <= BLANK_WALL_LOW_M + 1e-9,
     });
   }
   if (lowTop > 0) {
     const side = sideSetbackM(lowTop);
     schemes.push({
-      kind: "low", side, sideId: "side-setback", ...roadOf(side, "side-setback", tall(lowTop, Math.round(lowTop / f2f))),
+      kind: "low", side, blank: blankSideSetbackM(lowTop), sideId: "side-setback",
+      ...roadOf(side, "side-setback", tall(lowTop, Math.round(lowTop / f2f))),
       fits: (t) => t <= 9 + 1e-9,
     });
   }
@@ -276,6 +316,8 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     if (planeCut && maxGfaM2 >= geomGfaM2 - 1e-6) binding.add("height-plane");
     // The low-rise cap stopped the floors below 23 m (not the ≤ 9 m class, whose 2 m sides end it at 9 m).
     if (lowRiseCap && heightCut && s.kind === "mid") binding.add("lowrise-height");
+    // The ≤ 15 m class stopped at 15 m: a taller building would need 2 m from the blank walls, not 1 m (D-A10).
+    if (heightCut && s.kind === "mid15") binding.add("blank-side-setback");
     const top = floors[floors.length - 1];
     return { footprint: floors[0].polygon, floors, maxHeightM: top.z + f2f, maxGfaM2, geomGfaM2, binding: [...binding] };
   };
@@ -300,7 +342,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     const planeOff = off.has("height-plane")
       ? { topM: planeOffTop(), capM2: Math.min(...capLimits(s.kind === "high").map((l) => l.value)) }
       : null;
-    const sliced = slice(ctx, roads, s, f2f, planeOff);
+    const sliced = slice(ctx, roads, blanks, s, f2f, planeOff);
     tried = s;
     if (sliced.floors.length === 0) continue;
     const env = evaluate(s, sliced);
@@ -319,6 +361,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
     const dRoads = roads.map((r, k) => (off.has("height-plane") ? s.roads[k] : Math.max(s.roads[k], f2f / 2 - r.rowM)));
     const roadAlone = plot.map(() => 0);
     const sideAlone = plot.map(() => s.side);
+    for (const i of blanks) sideAlone[i] = s.blank;
     roads.forEach((r, k) => { roadAlone[r.edge] = dRoads[k]; sideAlone[r.edge] = 0; });
     const roadEmpties = area(setbackFootprint(plot, roadAlone)) <= MIN_FLOOR_M2;
     const sideEmpties = area(setbackFootprint(plot, sideAlone)) <= MIN_FLOOR_M2;

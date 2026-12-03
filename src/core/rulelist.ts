@@ -2,10 +2,10 @@
 // affects: "envelope" = the rule shapes the 3D envelope or its allowed GFA; "check" = it is checked per design.
 
 import { LOWRISE_ARTICLE, minFloorHeightM } from "./checks";
-import { computeEnvelope, roadEdges, switchedOff, TOGGLEABLE_RULES } from "./envelope";
+import { blankEdges, computeEnvelope, roadEdges, switchedOff, TOGGLEABLE_RULES } from "./envelope";
 import { plotArea } from "./geometry";
 import {
-  condoTier, condoTierStatus, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  blankSideSetbackM, BLANK_WALL_LOW_M, condoTier, condoTierStatus, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { Envelope, Rule, SiteContext } from "./types";
@@ -108,6 +108,8 @@ export function listRules(ctx: SiteContext): Rule[] {
   const roads = roadEdges(ctx, n);
   const corner = roads.length > 1;
   const edgeTag = (edge: number, main: boolean) => (corner ? `, edge ${edge}${main ? " (main road)" : ""}` : "");
+  // Blank side walls (D-A10), 1-based in the title as the panel numbers edges.
+  const blanks = n >= 3 ? blankEdges(ctx, n, roads) : [];
   const gateRow = r.far * plotM2 > 30_000 ? 18 : 10;
   const bcPct = residential ? 30 : 10;
 
@@ -127,6 +129,14 @@ export function listRules(ctx: SiteContext): Rule[] {
       value: roadSbOf(rowM), unit: "m", source: SRC.mr55("ข้อ 41 (BKK Ordinance ข้อ 50)"), affects: "envelope" })),
     { id: "side-setback", title: "Side and rear setback for walls with openings: 2 m up to 9 m tall, 3 m below 23 m",
       value: sideSetbackM(HIGH_RISE_M - 1), unit: "m", source: SRC.mr55("ข้อ 50"), affects: "envelope" },
+    // D-A10: listed only when the user marked a side edge as a blank wall.
+    ...(blanks.length ? [{
+      id: "blank-side-setback",
+      title: `Blank side wall setback (${blanks.length === 1 ? "edge" : "edges"} ${blanks.map((e) => e + 1).join(", ")}: no windows, doors or vents): `
+        + `${blankSideSetbackM(BLANK_WALL_LOW_M)} m up to ${BLANK_WALL_LOW_M} m tall, ${blankSideSetbackM(HIGH_RISE_M - 1)} m below 23 m; `
+        + "a high-rise keeps 6 m. 0 m with the neighbour's consent is not modelled",
+      value: blankSideSetbackM(BLANK_WALL_LOW_M), unit: "m", source: SRC.bkk("ข้อ 55; MR55 ข้อ 50 ¶2"), affects: "envelope",
+    } satisfies Rule] : []),
     { id: "highrise-setback", title: "High-rise (≥ 23 m) or extra-large (≥ 10,000 m²): 6 m from every boundary",
       value: sideSetbackM(HIGH_RISE_M), unit: "m", source: SRC.mr33("ข้อ 4"), affects: "envelope" },
     { id: "highrise-gate", title: `High-rise or extra-large needs ≥ 12 m of frontage on a road with ROW ≥ ${gateRow} m`
