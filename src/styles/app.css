@@ -182,3 +182,12 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 @media print { .fold > :not(summary) { display: block; } }
 .rules .rsrc, .check .csrc { font-size: 11px; color: var(--muted); }
 .rules .rule { font-size: 13px; }
+
+/* D-B21: live drawing ruler, edge-length labels, Undo button */
+.draw-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.draw-ruler, .draw-edge-label { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; line-height: 1.2; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.draw-ruler { background: #0b6e99; color: #fff; padding: 3px 7px; font-weight: 700; }
+.draw-edge-label { background: rgba(255,255,255,.92); color: #0b4f6e; padding: 1px 5px; }
+.draw-ruler[hidden], .draw-edge-label[hidden] { display: none; }
+.draw-row { display: flex; gap: 8px; }
+.draw-row .btn:first-child { flex: 1; }

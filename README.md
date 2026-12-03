@@ -85,6 +85,8 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 
 ## UI
 
+- **Drawing aids.** While drawing, a live ruler shows the edge length at the pointer; Backspace or Ctrl/Cmd+Z undoes a corner, and after closing Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo and redo corner drags (Undo button beside Draw plot).
+
 The Result card leads with a plain-English sentence and a pass/flag verdict; jargon has hover glosses and the long rule and check lists are collapsible (D-B20).
 
 The top card restates the core's result for the current plot.
