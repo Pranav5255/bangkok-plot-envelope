@@ -12,12 +12,14 @@ export interface HeadlineInput {
   designsNote: string | null;
   /** Existing reason text (invalid outline, outside, multi-zone, road needed, ...). */
   reason: string | null;
+  /** D-B16: the main road width is a class default. */
+  roadEstimated?: boolean;
 }
 
 export type Headline =
   | { kind: "empty"; text: string }
   | { kind: "unavailable"; text: string }
-  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string };
+  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string; estimated: boolean };
 
 export const EMPTY_TEXT = "Pick an example plot or draw one to see what it allows.";
 
@@ -44,5 +46,5 @@ export function formatHeadline(i: HeadlineInput): Headline {
     const flagged = i.designs.filter((d) => cs(d).some((c) => c.pass === "flag")).length;
     designs = `${pass} of ${i.designs.length} designs pass all checks${flagged > 0 ? ` (${flagged} with a flag to review)` : ""}`;
   }
-  return { kind: "ready", zoneLine, rows, designs };
+  return { kind: "ready", zoneLine, rows, designs, estimated: !!i.roadEstimated };
 }

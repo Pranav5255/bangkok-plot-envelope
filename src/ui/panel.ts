@@ -49,6 +49,8 @@ export interface RoadView {
   name: string | null;
   rowM: number | null;
   source: string | null;
+  /** D-B16: the width is not measured: a class default (loud) or OSM lanes (soft). Null for registry or typed widths. */
+  guess: { kind: "class_default" | "osm_lanes"; cls: string } | null;
   override: number | null;
   edges: number[]; // edge lengths in metres, ctx.plot order
   roadEdge: number | null;
@@ -147,6 +149,7 @@ export class Panel {
   private roadName: HTMLElement;
   private roadWidth: HTMLElement;
   private roadSource: HTMLElement;
+  private guessChip: HTMLElement;
   private widthInput: HTMLInputElement;
   private widthMsg: HTMLElement;
   private edgeSel: HTMLSelectElement;
@@ -199,6 +202,7 @@ export class Panel {
     // Road block (D-3, D-13)
     this.roadName = h("p", { class: "value", "data-testid": "road-name" });
     this.roadWidth = h("span", { class: "row-w", "data-testid": "road-width" });
+    this.guessChip = h("p", { class: "row-guess", role: "status", hidden: "", "data-testid": "row-guess-warning" });
     this.roadSource = h("span", { class: "row-src", "data-testid": "road-width-source" });
     this.widthInput = h("input", {
       type: "number", min: String(MIN_ROW_M), max: String(MAX_ROW_M), step: "0.5", inputmode: "decimal", id: "road-width-input", "data-testid": "road-width-input",
@@ -233,6 +237,7 @@ export class Panel {
     this.roadBody = h("div", { hidden: "" },
       this.roadName,
       h("p", { class: "row" }, this.roadWidth, " · ", this.roadSource),
+      this.guessChip,
       this.conflict,
       h("div", { class: "field" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
       h("div", { class: "field" }, h("label", { for: "road-width-input" }, "Right-of-way (m)"), this.widthInput),
@@ -363,13 +368,15 @@ export class Panel {
     const r = formatHeadline({
       hasPlot: v.hasPlot, zoneCode: one ? one.code : null, zone: one ? zoneRules(v.plan, one.code) : null,
       envelope: one ? v.envelope : null, designs: v.designs ?? [], checks: v.checks ?? {}, designsNote: v.designsNote ?? null, reason,
+      roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending,
     });
     this.headline.replaceChildren();
     if (r.kind !== "ready") { this.headline.append(h("p", { class: r.kind === "empty" ? "muted" : "" }, r.text)); return; }
     this.headline.append(
       h("p", { class: "hl-zone" }, h("strong", {}, r.zoneLine)),
       ...r.rows.map((x) => h("div", { class: "kv" }, h("span", { class: "k" }, x.k), h("span", { class: "v" }, x.v))),
-      h("p", { class: "hl-designs" }, r.designs));
+      h("p", { class: "hl-designs" }, r.designs),
+      ...(r.estimated ? [h("p", { class: "hl-estimated" }, "road width estimated")] : []));
   }
 
   private renderLegend(b: BuildingsView) {
@@ -411,6 +418,11 @@ export class Panel {
         : r.rowM != null ? `${fmtM.format(r.rowM)} m right-of-way` : "width unknown";
       this.roadSource.textContent = r.source ?? "no source";
     }
+    const g = r.pending ? null : r.guess;
+    this.guessChip.hidden = !g;
+    this.guessChip.classList.toggle("soft", g?.kind === "osm_lanes");
+    this.guessChip.textContent = !g ? "" : g.kind === "class_default"
+      ? `Width is a guess (default for ${g.cls}). Measure it and type the real width.` : "Estimated from lane count";
     this.conflict.hidden = !r.conflictRows;
     this.conflict.textContent = r.conflictRows
       ? `The BMA registry lists more than one width for this road (${r.conflictRows.map((x) => fmtM.format(x)).join(", ")} m). It is not a legal survey; type the width if you know it.`
