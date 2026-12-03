@@ -543,6 +543,9 @@ export function boot() {
   let drawer: PlotDrawer | null = null;
   let measure: MeasureTool | null = null;
   let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are
+  // D-B24: clicks on the map while drawing is pending are kept and placed once the drawer exists, so no corner is lost.
+  const earlyClicks: LngLat[] = [];
+  map.on("click", (e) => { if (drawPending && !drawer) earlyClicks.push([e.lngLat.lng, e.lngLat.lat]); });
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
   const roadsReady = loadRoads().then(
@@ -571,7 +574,7 @@ export function boot() {
     measure = new MeasureTool(map, mapEl, () => { sheet.snap("peek"); if (drawer?.isDrawing) drawer.cancel(); }, panel.measureSlot);
     drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);
-    if (drawPending) { drawPending = false; drawer.start(); }
+    if (drawPending) { drawPending = false; drawer.start(); drawer.replay(earlyClicks.splice(0)); }
     layers.placeMassing(); // the plot layers now exist: put the 3D massing under the vertices, above the outline
     map.on("style.load", () => layers?.placeMassing());
     recompute();

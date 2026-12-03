@@ -123,11 +123,19 @@ export class PlotDrawer {
   }
 
   private onClick(e: MapMouseEvent) {
+    this.place([e.lngLat.lng, e.lngLat.lat], e.point);
+  }
+
+  /** D-B24: clicks made after "Draw plot" but before the drawer existed (map or zones still loading), placed in order. */
+  replay(clicks: LngLat[]) {
+    for (const ll of clicks) this.place(ll, this.map.project(ll));
+  }
+
+  private place(p: LngLat, at: { x: number; y: number }) {
     if (!this.drawing || this.blocked()) return;
-    const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
     if (this.pending.length >= 3) {
       const first = this.map.project(this.pending[0]);
-      if (Math.hypot(first.x - e.point.x, first.y - e.point.y) <= CLOSE_PX) {
+      if (Math.hypot(first.x - at.x, first.y - at.y) <= CLOSE_PX) {
         const ring = this.pending;
         this.history.push({ pending: copyRing(ring.slice(0, -1)) }); // undoing the close returns to drawing, minus the last corner
         this.finishMode();
@@ -139,7 +147,7 @@ export class PlotDrawer {
     }
     this.pending.push(p);
     this.history.reset(); // the open drawing moved on: edits of an earlier ring no longer apply
-    this.pointer = { ll: p, x: e.point.x, y: e.point.y };
+    this.pointer = { ll: p, x: at.x, y: at.y };
     this.render();
   }
 
