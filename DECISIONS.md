@@ -271,3 +271,5 @@ The bake reads `type=building_part` (release pinned to 2026-11-18.0) and, for bu
 
 ## D-B16: Guessed road widths are flagged, and a map measure tool checks them
 81% of road widths are class defaults. The panel now shows a warning chip (`row-guess-warning`) for `class_default` (a softer "Estimated from lane count" for OSM lanes; none for registry or typed widths), and the Result card adds "road width estimated". A Measure button (`measure-btn`) on the map shows a two-click distance (`measure-result`) using MapLibre's `LngLat.distanceTo`. Measure mode ignores plot drawing: Draw plot leaves it, Esc or the button exits it. The panel shows no extra corner road widths, so only the main road gets a chip. `src/core` is untouched.
+## D-B17: plot fill and outline sit under the 3D layers
+Order, bottom up: roads and frontage, plot-fill, plot-line, context buildings, massing, plot-vertex. The flat plot layers are added with `beforeId` = buildings/massing (draw.ts), and `SiteLayers.placeMassing` re-asserts the order after any (re)add or style swap, so the design hides the outline where it stands in front. Vertices stay on top for dragging.

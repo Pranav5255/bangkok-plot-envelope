@@ -114,7 +114,12 @@ export class SiteLayers {
   placeMassing() {
     const map = this.map;
     try {
-      if (map.getLayer(this.massing.id) && map.getLayer("plot-vertex")) map.moveLayer(this.massing.id, "plot-vertex");
+      if (map.getLayer(this.massing.id) && map.getLayer("plot-vertex")) {
+        map.moveLayer(this.massing.id, "plot-vertex");
+        // D-B17: the flat plot fill and outline sit under the 3D layers even if they were (re)added later
+        const under = map.getLayer("buildings") ? "buildings" : this.massing.id;
+        for (const id of ["plot-fill", "plot-line"]) if (map.getLayer(id)) map.moveLayer(id, under);
+      }
     } catch { /* style mid-swap */ }
   }
 
