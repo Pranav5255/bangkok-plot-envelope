@@ -8,6 +8,7 @@ import {
   loadBuildings, loadPlatforms, loadRoads, loadZones, gisValues, zonesLoaded,
   type BuildingSet, type LngLat, type LngLatRing, type Platform, type Road, type RoadSet,
 } from "./data";
+import { MeasureTool } from "./measure";
 import { PlotDrawer, type ChangePhase } from "./draw";
 import { findFrontage, roadForEdge } from "./frontage";
 import { prepareRoadGraph, roadLink } from "./roadlink";
@@ -134,6 +135,8 @@ export function boot() {
       name: s.road ? roadLabel(s.road.props) : s.edgeUserPicked && s.roadEdge != null ? NO_EDGE_ROAD_NAME : null,
       rowM: s.ctx?.roadRowM ?? null,
       source: s.rowSource,
+      guess: s.rowOverrideM == null && s.road && (s.road.props.row_source === "class_default" || s.road.props.row_source === "osm_lanes")
+        ? { kind: s.road.props.row_source, cls: s.road.props.class } : null,
       override: s.rowOverrideM,
       edges: plot.map((p, i) => Math.hypot(plot[(i + 1) % plot.length][0] - p[0], plot[(i + 1) % plot.length][1] - p[1])),
       roadEdge: s.roadEdge,
@@ -469,7 +472,7 @@ export function boot() {
   }
 
   const panel = new Panel(panelEl, {
-    onDraw: () => { if (drawer) drawer.start(); else drawPending = true; },
+    onDraw: () => { measure?.stop(); if (drawer) drawer.start(); else drawPending = true; },
     onShare: shareLink,
     onType: (t) => { s.type = t; recompute(); },
     onEdge: (i) => {
@@ -497,6 +500,7 @@ export function boot() {
   const { map, loaded } = createMap(mapEl, (msg) => { s.mapNote = msg; render(); });
   map.once("idle", () => performance.mark("map:first-idle")); // timing only, read by perf checks
   let drawer: PlotDrawer | null = null;
+  let measure: MeasureTool | null = null;
   let drawPending = false; // "Draw plot" pressed before the map and zones were ready: start drawing as soon as they are
   const zones2556 = loadPlan("2556");
   // Roads and platforms load in parallel with the 2556 zones. A failure is shown in the panel; nothing is guessed.
@@ -522,6 +526,8 @@ export function boot() {
       },
       (drawing) => { s.drawing = drawing; render(); },
     );
+    measure = new MeasureTool(map, mapEl, () => { if (drawer?.isDrawing) drawer.cancel(); });
+    drawer.blocked = () => measure?.isActive ?? false;
     if (s.plot) drawer.setRing(s.plot);
     if (drawPending) { drawPending = false; drawer.start(); }
     layers.placeMassing(); // the plot layers now exist: put the 3D massing under the vertices, above the outline

@@ -268,3 +268,6 @@ MR33 ข้อ 2 ¶1/¶2 (building_control.md §2.4) asks more than a ≥ 10 m (
 
 ## D-B15: Overture building parts raise tall towers in the bake
 The bake reads `type=building_part` (release pinned to 2026-11-18.0) and, for buildings whose height was `gob25d` or `estimate`, takes the tallest part inside the footprint (`height`, else `num_floors` × 3 m) as `overture_part`. OSM heights are never touched; parts above 2× GOB p90 are skipped. 6 buildings changed; Base Park West 88 → 147 m (part height tag; 39 floors × 3 m would be 117 m).
+
+## D-B16: Guessed road widths are flagged, and a map measure tool checks them
+81% of road widths are class defaults. The panel now shows a warning chip (`row-guess-warning`) for `class_default` (a softer "Estimated from lane count" for OSM lanes; none for registry or typed widths), and the Result card adds "road width estimated". A Measure button (`measure-btn`) on the map shows a two-click distance (`measure-result`) using MapLibre's `LngLat.distanceTo`. Measure mode ignores plot drawing: Draw plot leaves it, Esc or the button exits it. The panel shows no extra corner road widths, so only the main road gets a chip. `src/core` is untouched.
