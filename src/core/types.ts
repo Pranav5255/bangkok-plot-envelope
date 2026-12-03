@@ -24,12 +24,24 @@ export interface SiteContext {
   // that is not a finite number ≥ 0 are ignored; of the rest only the first 3 are used. Omitted or [] = one road,
   // exactly as before. The high-rise gate and the size tiers still use the main road (roadEdge, roadRowM).
   extraRoads?: { edge: number; rowM: number }[];
+  // MR33 ข้อ 2 (DECISIONS D-B14): does the frontage road run on at ROW ≥ 10 m (row10) / ≥ 18 m (row18) until it joins
+  // another public road of that width? Computed by the UI from the road data (src/ui/roadlink.ts). The high-rise gate
+  // reads the tier it uses: "not-connected" fails it, "unknown" passes it with a flag on the checklist, "connected"
+  // names the road it joins. Omitted (or malformed) = not checked, exactly as before.
+  frontageLink?: { row10: LinkStatus; row18: LinkStatus };
   // Blank side walls (DECISIONS D-A10): plot edges whose wall facing the neighbour is blank (no windows, doors, vents
   // or light openings; MR55 ข้อ 1 as amended by MR68). Such an edge takes 1 m (H ≤ 15 m) or 2 m (15 < H < 23 m)
   // instead of 2 m / 3 m (BKK ข้อ 55; MR55 ข้อ 50 ¶2). No effect on a high-rise or extra-large building (MR33 ข้อ 4:
   // 6 m all round). Entries that are not an integer in range, a road edge (roadEdge or a used extraRoads edge) or a
   // repeat are ignored. Omitted or [] = every wall has openings, exactly as before.
   blankWallEdges?: number[];
+}
+
+/** Result of the MR33 ข้อ 2 road-link walk for one ROW tier (DECISIONS D-B14). */
+export interface LinkStatus {
+  status: "connected" | "not-connected" | "unknown";
+  via?: { name: string; rowM: number }; // the other public road reached ("connected" only)
+  reason: string; // plain words: which road it joins, or why it does not / could not be checked
 }
 
 export interface ZoneRules {

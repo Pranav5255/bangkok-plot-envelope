@@ -5,7 +5,7 @@
 import { plotArea, pointInRing, pointSegDist, segSegDist, usablePlot } from "./geometry";
 import { unionArea } from "./offset";
 import {
-  blankSideSetbackM, condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, isLargeBuilding, minFloorHeightM, officeTier, officeTierStatus,
+  blankSideSetbackM, condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, highRiseGate, isLargeBuilding, minFloorHeightM, officeTier, officeTierStatus,
   openSpaceRequired, roadSetbackM, sideSetbackM, zoningOpenSpace,
 } from "./rules";
 import { blankEdges, roadEdges, switchedOff } from "./envelope";
@@ -263,11 +263,16 @@ export function checkDesign(ctx: SiteContext, d: Design): Check[] {
   // High-rise / extra-large land gate (MR33 ข้อ 2).
   const frontageM = Math.hypot(plot[(ctx.roadEdge + 1) % n][0] - plot[ctx.roadEdge][0], plot[(ctx.roadEdge + 1) % n][1] - plot[ctx.roadEdge][1]);
   if (isHigh) {
-    const g = highRiseGate({ frontageM, rowM: W, gfaM2: gfa });
     const needRow = gfa > 30_000 ? 18 : 10;
+    // D-B14: the road must also run on at that width to another public road; an unverified link is a flag, not a pass.
+    const link = frontageLinkAt(ctx.frontageLink, needRow);
+    const g = highRiseGate({ frontageM, rowM: W, gfaM2: gfa, link });
     checks.push({
-      id: "highrise-gate", label: g.reason, required: `frontage ≥ 12 m on a road with ROW ≥ ${needRow} m`,
-      actual: `frontage ${r2(frontageM)} m, ROW ${r2(W)} m`, pass: g.allowed, source: SRC.mr33("ข้อ 2"),
+      id: "highrise-gate", label: g.reason,
+      required: `frontage ≥ 12 m on a road with ROW ≥ ${needRow} m` + (link ? ` that joins another public road ≥ ${needRow} m` : ""),
+      actual: `frontage ${r2(frontageM)} m, ROW ${r2(W)} m` + (link ? `, link ${link.status}${link.via ? ` (${link.via.name})` : ""}` : ""),
+      pass: !g.allowed ? false : g.unverified ? "flag" : true,
+      source: SRC.mr33(link ? "ข้อ 2 ¶1/¶2" : "ข้อ 2"),
     });
   } else {
     checks.push({

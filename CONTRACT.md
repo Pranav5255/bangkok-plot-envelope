@@ -126,6 +126,18 @@ designYield(gfaM2: number, a: { efficiency: number; avgUnitM2: number }): { nsaM
 - **GIS vs gazette (R50).** `zone-conflict`: shown only when the 2556 GIS attributes (`gis_far` / `gis_osr`) differ from the gazette table for the plot's zone; absent or hidden otherwise. Inside: `zone-conflict-gis-far`, `zone-conflict-gis-osr`, `zone-conflict-gazette-far`, `zone-conflict-gazette-osr` (first number = that value), and `zone-conflict-used`: names which source is used ("gazette") and why.
 - **Office rule (R39).** `rule-office-tier` is listed for `type = office` and shows its article (ข้อ 20).
 
+
+## Additions (B14): MR33 ข้อ 2 road link (DECISIONS D-B14)
+Additive only; nothing above changes, and with the new field omitted every result is the same as before.
+```ts
+interface LinkStatus { status: "connected" | "not-connected" | "unknown"; via?: { name: string; rowM: number }; reason: string }
+interface SiteContext { /* …as above… */ frontageLink?: { row10: LinkStatus; row18: LinkStatus } }
+highRiseGate(a: { frontageM: number; rowM: number; gfaM2: number; link?: LinkStatus | null }): { allowed: boolean; reason: string; unverified?: boolean };
+frontageLinkAt(link: SiteContext["frontageLink"] | undefined, needRow: number): LinkStatus | null;   // row18 when needRow ≥ 18, else row10; null if omitted or malformed
+```
+- `frontageLink` is computed by the UI (`src/ui/roadlink.ts`, `roadLink(frontage, roads, minRowM, frontageRowOverride?, boxes?)`) for both ROW tiers. The gate reads the tier it uses: `"not-connected"` fails it (`allowed: false`, envelope fallback as for any gate failure); `"unknown"` keeps `allowed: true` with `unverified: true`, and the `highrise-gate` check's `pass` is `"flag"`; `"connected"` passes and the check label names the road joined.
+- `getState().ctx.frontageLink` holds the two results the app used.
+
 ## Additions (A10, blank side walls; additive, DECISIONS D-A10)
 - `SiteContext.blankWallEdges?: number[]`: plot edges (same index as `roadEdge`) whose wall facing the neighbour is blank. Road edges, repeats and bad indices are ignored; omitted or `[]` gives exactly the results above. Below 23 m such an edge takes `blankSideSetbackM(H)` (1 m for H ≤ 15, 2 m for 15 < H < 23; BKK ข้อ 55, MR55 ข้อ 50 ¶2) instead of `sideSetbackM(H)`; a high-rise keeps 6 m. The "Envelope semantics" line "Façades are assumed to have openings" still holds for every edge not listed.
 - New helpers in `index.ts`: `blankSideSetbackM(heightM)`, `blankEdges(ctx, n)`. New rule id `blank-side-setback` (listed only when a blank edge is set; also an `Envelope.binding` id when the ≤ 15 m class wins and stops at 15 m). With blank edges below 23 m, the `side-setback` check reports every side edge in its label and passes only if each meets its own value.

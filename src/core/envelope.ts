@@ -6,8 +6,8 @@
 import { plotArea, pointSegDist, usablePlot } from "./geometry";
 import { edgeBuffers, plotPaths, setbackFootprint, subtract, toMultiRing } from "./offset";
 import {
-  BLANK_WALL_LOW_M, blankSideSetbackM, condoTier, condoTierStatus, HIGH_RISE_M, highRiseGate, MAX_ROW_M, lowRiseTopM, minFloorHeightM, officeTier,
-  officeTierStatus, roadSetbackM, sideSetbackM,
+  BLANK_WALL_LOW_M, blankSideSetbackM, condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, highRiseGate, MAX_ROW_M, lowRiseTopM, minFloorHeightM,
+  officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
 } from "./rules";
 import type { Envelope, EnvelopeFloor, MultiRing, Ring, SiteContext } from "./types";
 import { zoneRules } from "./zones";
@@ -205,8 +205,10 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
 
   // MR33 ข้อ 2 has two right-of-way tiers by GFA. Ask with the GFA the zone allows; if only the ≤ 30,000 m²
   // tier passes, a high-rise is still allowed with its GFA held to 30,000 m².
-  const gateFull = highRiseGate({ frontageM, rowM: W, gfaM2: Math.min(farCap, 10 * plotM2) });
-  const gateSmall = highRiseGate({ frontageM, rowM: W, gfaM2: Math.min(farCap, GATE_TIER_M2) });
+  // Each tier also needs its road link (ctx.frontageLink, D-B14): "not-connected" fails that tier like a narrow road.
+  const fullGfa = Math.min(farCap, 10 * plotM2);
+  const gateFull = highRiseGate({ frontageM, rowM: W, gfaM2: fullGfa, link: frontageLinkAt(ctx.frontageLink, fullGfa > GATE_TIER_M2 ? 18 : 10) });
+  const gateSmall = highRiseGate({ frontageM, rowM: W, gfaM2: Math.min(farCap, GATE_TIER_M2), link: frontageLinkAt(ctx.frontageLink, 10) });
   const highAllowed = gateFull.allowed || gateSmall.allowed;
   // Low-rise residential means below the 23 m high-rise line (ACT s.4, MR33 ข้อ 1), so the high class is not offered.
   const lowRiseCap = ctx.type === "lowrise" && !off.has("lowrise-height");

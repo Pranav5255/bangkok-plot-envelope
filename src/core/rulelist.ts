@@ -5,7 +5,8 @@ import { LOWRISE_ARTICLE, minFloorHeightM } from "./checks";
 import { blankEdges, computeEnvelope, roadEdges, switchedOff, TOGGLEABLE_RULES } from "./envelope";
 import { plotArea } from "./geometry";
 import {
-  blankSideSetbackM, BLANK_WALL_LOW_M, condoTier, condoTierStatus, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM, sideSetbackM,
+  blankSideSetbackM, BLANK_WALL_LOW_M, condoTier, condoTierStatus, frontageLinkAt, HIGH_RISE_M, lowRiseTopM, officeTier, officeTierStatus, roadSetbackM,
+  sideSetbackM,
 } from "./rules";
 import { EIA_ARTICLE, SRC, zoneSource } from "./sources";
 import type { Envelope, Rule, SiteContext } from "./types";
@@ -111,6 +112,15 @@ export function listRules(ctx: SiteContext): Rule[] {
   // Blank side walls (D-A10), 1-based in the title as the panel numbers edges.
   const blanks = n >= 3 ? blankEdges(ctx, n, roads) : [];
   const gateRow = r.far * plotM2 > 30_000 ? 18 : 10;
+  // MR33 ข้อ 2 road link at this tier (D-B14); omitted = the title is exactly as before.
+  const link = frontageLinkAt(ctx.frontageLink, gateRow);
+  const frontOk = frontageM >= 12 && W >= gateRow;
+  // A road under the tier is "not allowed" already; its link note would only repeat it.
+  const linkNote = !link || W < gateRow ? "" : link.status === "connected"
+    ? `, joins ${link.via ? `${link.via.name}, ROW ${fmt(link.via.rowM)} m` : "another road"}`
+    : link.status === "unknown" ? `, link to another ≥ ${gateRow} m road not verified: ${link.reason}`
+    : `, does not reach another ≥ ${gateRow} m road: ${link.reason}`;
+  const gateText = !frontOk || link?.status === "not-connected" ? "not allowed" : link?.status === "unknown" ? "allowed, check the road link" : "allowed";
   const bcPct = residential ? 30 : 10;
 
   const rules: Rule[] = [
@@ -140,8 +150,9 @@ export function listRules(ctx: SiteContext): Rule[] {
     { id: "highrise-setback", title: "High-rise (≥ 23 m) or extra-large (≥ 10,000 m²): 6 m from every boundary",
       value: sideSetbackM(HIGH_RISE_M), unit: "m", source: SRC.mr33("ข้อ 4"), affects: "envelope" },
     { id: "highrise-gate", title: `High-rise or extra-large needs ≥ 12 m of frontage on a road with ROW ≥ ${gateRow} m`
-        + (Number.isFinite(frontageM) ? ` (this plot: ${fmt(frontageM)} m on ${fmt(W)} m: ${frontageM >= 12 && W >= gateRow ? "allowed" : "not allowed"})` : ""),
-      value: gateRow, unit: "m ROW", source: SRC.mr33("ข้อ 2"), affects: "envelope" },
+        + (link ? ` that runs on to another public road ≥ ${gateRow} m` : "")
+        + (Number.isFinite(frontageM) ? ` (this plot: ${fmt(frontageM)} m on ${fmt(W)} m${linkNote}: ${gateText})` : ""),
+      value: gateRow, unit: "m ROW", source: SRC.mr33(link ? "ข้อ 2 ¶1/¶2" : "ข้อ 2"), affects: "envelope" },
     { id: "height-plane", title: `Height ≤ 2 × (road width + distance from the road); this is the limit at the road boundary${edgeTag(ctx.roadEdge, true)}`,
       value: 2 * W, unit: "m", source: SRC.mr55("ข้อ 44"), affects: "envelope" },
     ...roads.slice(1).map(({ edge, rowM }): Rule => ({
