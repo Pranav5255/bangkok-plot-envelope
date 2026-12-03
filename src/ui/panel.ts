@@ -103,7 +103,7 @@ export function roadLabel(p: RoadProps): string {
 
 /** D-B23: a short road name for tight places: English name (Road → Rd), else the Thai or registry name. */
 export function roadShort(p: RoadProps): string {
-  const n = p.name || p.name_th || p.bma_name || `Unnamed ${p.class} road`;
+  const n = p.name || p.name_th || p.bma_name || "unnamed road";
   return n.replace(/\bRoad\b/g, "Rd").replace(/\bStreet\b/g, "St");
 }
 
