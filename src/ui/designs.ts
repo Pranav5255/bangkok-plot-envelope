@@ -39,6 +39,12 @@ const SHORT: Record<string, string> = {
   "office-tier": "Office tier", "floor-height": "Floor height", parking: "Parking", eia: "EIA",
   "blank-side-setback": "Blank side walls",
 };
+/** D-B23: the last word of a design name, capitalised ("Full-plate slab" → "Slab"); the whole name if it is short. */
+export const shortName = (name: string) => {
+  if (name.length <= 8) return name;
+  const w = name.trim().split(/\s+/).pop() ?? name;
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
 const ICON: Record<string, string> = { PASS: "✓", FAIL: "✗", FLAG: "!" };
 const shortLabel = (c: Check) => SHORT[c.id] ?? (c.label.length > 22 ? `${c.label.slice(0, 21)}…` : c.label);
 const detailText = (c: Check) => `${c.label}. Required ${val(c.required)} · actual ${val(c.actual)}. Source: ${c.source.instrument}, ${c.source.article}`;
@@ -172,7 +178,8 @@ export class DesignsPanel {
       ["open-space", "Open space (m²)", (_d, c) => { const a = c.find((x) => x.id === "osr")?.actual; return typeof a === "number" ? fmt0.format(a) : "—"; }],
       ["passes", "Checks passed", (_d, c) => `${c.filter((x) => x.pass === true).length}/${c.length}`],
     ];
-    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col", title: d.name }, d.name)));
+    // D-B23: short column heads ("Slab", "Tower"); the full name is the title and the screen-reader text.
+    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col", title: d.name, "aria-label": d.name }, shortName(d.name))));
     const body = rows.map(([m, label, f]) => h("tr", {}, h("th", { scope: "row" }, label),
       ...v.designs.map((d) => h("td", { "data-testid": `compare-${m}-${d.id}` }, f(d, v.checks[d.id] ?? [])))));
     return h("div", { class: "compare-wrap" },

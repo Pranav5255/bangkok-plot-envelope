@@ -53,7 +53,7 @@ export function makeRegion(el: HTMLElement, kind: RegionKind, title: string, onC
     if (o === open) return;
     open = o;
     paint();
-    afterResize(kind === "dock" || !shell ? el : shell, onChange);
+    afterResize(shell ?? el, onChange); // D-B23: the dock's height is a grid row of the shell now
   };
   toggle.addEventListener("click", () => setOpen(!open));
   narrow.addEventListener("change", paint);
@@ -79,12 +79,13 @@ export function afterResize(target: HTMLElement, fn: () => void) {
  * Narrow screens (< 900 px): anchors that scroll the stack to a section. An anchor to a collapsed section opens it
  * first; anchors never hide anything.
  */
-export function makeJumpBar(bar: HTMLElement, targets: { label: string; id: string; region?: Region }[]) {
+export function makeJumpBar(bar: HTMLElement, targets: { label: string; id: string; region?: Region }[], onJump: () => void = () => {}) {
   for (const t of targets) {
     const a = h("a", { href: `#${t.id}`, class: "jump" }, t.label);
     a.addEventListener("click", (e) => {
       e.preventDefault();
       if (t.region && !t.region.isOpen()) t.region.setOpen(true);
+      onJump(); // D-B23: on phones the sheet opens to full first
       document.getElementById(t.id)?.scrollIntoView({ block: "start", behavior: "smooth" });
     });
     bar.append(a);

@@ -8,6 +8,8 @@ import type { Preset } from "./presets";
 import type { SiteResult } from "./site";
 import { formatHeadline } from "./headline";
 import { gloss } from "./gloss";
+import { TypeSegment } from "./typeseg";
+import { PHONE } from "./sheet";
 
 export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
 
@@ -60,6 +62,8 @@ export interface RoadView {
   blankEdges: number[]; // edges marked as blank side walls (D-A10)
   detectedEdge: number | null;
   detectedName: string | null;
+  /** D-B23: short road name for the edge picker's option text ("Sukhumvit Rd"). */
+  detectedShort?: string | null;
   note: string | null;
   conflictRows: number[] | null; // the BMA registry lists several widths for this road
   station: { name: string; distanceM: number } | null;
@@ -95,6 +99,12 @@ export function roadLabel(p: RoadProps): string {
   if (p.name) return p.name;
   if (p.bma_name) return p.bma_name;
   return `Unnamed ${p.class} road`;
+}
+
+/** D-B23: a short road name for tight places: English name (Road → Rd), else the Thai or registry name. */
+export function roadShort(p: RoadProps): string {
+  const n = p.name || p.name_th || p.bma_name || `Unnamed ${p.class} road`;
+  return n.replace(/\bRoad\b/g, "Rd").replace(/\bStreet\b/g, "St");
 }
 
 /** Short English labels for Envelope.binding ids (CONTRACT "Fixed ids"). */
@@ -182,6 +192,11 @@ export class Panel {
   private drawHint: HTMLElement;
   private sharePop: HTMLElement;
   private hlZone: HTMLElement = h("span", { class: "hl-zone" });
+  private edgeFull: HTMLElement = h("p", { class: "edge-full hint" });
+  /** D-B23: Condo | Office | Low-rise at the top of the Result card; kept in sync with type-select. */
+  readonly typeSeg: TypeSegment;
+  private examples: HTMLElement;
+  private drawLabel = "";
   /** Where the measure tool puts its button (D-B22). */
   readonly measureSlot: HTMLElement = h("span", { class: "measure-slot" });
   /** The legend block; the app puts the assumptions block before it. */
@@ -191,6 +206,7 @@ export class Panel {
     this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
     this.onBlankWall = handlers.onBlankWall;
     this.drawBtn = h("button", { type: "button", class: "btn primary draw-btn", "data-testid": "draw-plot" }, "Draw plot") as HTMLButtonElement;
+    this.typeSeg = new TypeSegment((t) => handlers.onType(t));
     this.drawBtn.addEventListener("click", handlers.onDraw);
     const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
     this.undoBtn = h("button", { type: "button", class: "btn", "data-testid": "draw-undo", title: `Undo (${mac ? "⌘Z" : "Ctrl+Z"}); redo with ${mac ? "⌘⇧Z" : "Ctrl+Shift+Z"}` }, "Undo") as HTMLButtonElement;
@@ -265,7 +281,7 @@ export class Panel {
       h("p", { class: "row" }, this.roadWidth, " · ", this.roadSource),
       this.guessChip,
       this.conflict,
-      h("div", { class: "field stack" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel),
+      h("div", { class: "field stack" }, h("label", { for: "road-edge-select" }, "Edge facing the road"), this.edgeSel, this.edgeFull),
       h("div", { class: "field" }, h("label", { for: "road-width-input" }, "Right-of-way (m)"), this.widthInput),
       this.widthMsg,
       this.blankBox,
@@ -302,12 +318,25 @@ export class Panel {
 
     // Presets (R37): one click loads a real plot through the same path as __app.setPlot.
     // D-B22: a segmented control in the top bar, short names; the full name and zone are the tooltip.
-    const presetList = h("div", { class: "presets", role: "group", "aria-label": "Example plots" }, ...presets.map((p, i) => {
+    // D-B23: between 900 and 1279 px, when the chips do not fit the bar, they fold into an "Examples ▾" menu
+    // (never a clipped chip); on phones they are one horizontally scrolling row.
+    const exToggle = h("button", { type: "button", class: "btn ex-toggle", "aria-expanded": "false", "aria-controls": "ex-list", "aria-haspopup": "true" },
+      "Examples ▾") as HTMLButtonElement;
+    const presetList = h("div", { class: "presets", id: "ex-list", role: "group", "aria-label": "Example plots" }, ...presets.map((p, i) => {
       const b = h("button", { type: "button", class: "btn preset", "data-testid": `preset-${i + 1}`, title: `${p.label} (${p.note})` },
         h("span", { class: "pname" }, p.short)) as HTMLButtonElement;
-      b.addEventListener("click", () => handlers.onPreset(p));
+      b.addEventListener("click", () => { setExOpen(false); handlers.onPreset(p); });
       return b;
     }));
+    const setExOpen = (open: boolean) => {
+      this.examples.classList.toggle("open", open);
+      exToggle.setAttribute("aria-expanded", String(open));
+    };
+    exToggle.addEventListener("click", () => {
+      const open = !this.examples.classList.contains("open");
+      setExOpen(open);
+      if (open) presetList.querySelector<HTMLButtonElement>("button")?.focus();
+    });
 
     // Surrounding buildings legend (D-7, D-8)
     const swatch = (colour: string, label: string) => {
@@ -323,12 +352,43 @@ export class Panel {
     this.drawHint = h("p", { class: "draw-hint", role: "status", hidden: "" },
       "Click once per corner (the ruler shows the edge length). Click the first corner to close. Backspace or Ctrl+Z undoes a corner; Esc cancels.");
 
+    this.examples = h("div", { class: "examples" }, this.exLabel, exToggle, presetList);
+    // D-B23: on phones Measure, Print report and Share live in a "⋯" menu (one tap opens it; the items are plain
+    // buttons, reachable with Tab; Esc or a tap outside closes it). On desktop the menu is shown inline.
+    const moreBtn = h("button", { type: "button", class: "btn more-btn", "aria-expanded": "false", "aria-controls": "tools-menu", "aria-haspopup": "true", "aria-label": "More tools: measure, print, share", title: "More tools" }, "⋯") as HTMLButtonElement;
+    const menu = h("div", { class: "tools-menu", id: "tools-menu" }, this.measureSlot, this.printBtn, h("div", { class: "share-wrap" }, this.shareBtn, this.sharePop));
+    const tools = h("div", { class: "tools" }, moreBtn, menu);
+    const setMenu = (open: boolean) => { tools.classList.toggle("open", open); moreBtn.setAttribute("aria-expanded", String(open)); };
+    moreBtn.addEventListener("click", () => {
+      const open = !tools.classList.contains("open");
+      setMenu(open);
+      if (open) menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    });
+    // Measure and Print act at once, so the menu closes; Share keeps it open to show the link under it.
+    menu.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("[data-testid=measure-btn], [data-testid=report-print]")) setMenu(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (tools.classList.contains("open") && this.sharePop.hidden) { setMenu(false); moreBtn.focus(); }
+      if (this.examples.classList.contains("open")) { setExOpen(false); exToggle.focus(); }
+    });
+    document.addEventListener("pointerdown", (e) => {
+      const t = e.target as Node | null;
+      if (t && tools.classList.contains("open") && !tools.contains(t)) setMenu(false);
+      if (t && this.examples.classList.contains("open") && !this.examples.contains(t)) setExOpen(false);
+    });
     slots.top.append(
-      h("h1", { class: "brand", title: "Bangkok (On Nut / Phrom Phong): rules with legal sources, the 3D allowed envelope and two concept designs" }, "What can I build here?"),
+      h("h1", { class: "brand", title: "Bangkok (On Nut / Phrom Phong): rules with legal sources, the 3D allowed envelope and two concept designs" },
+        h("span", { class: "brand-long" }, "What can I build here?"), h("span", { class: "brand-short" }, "What can I build?")),
       h("div", { class: "draw-row" }, this.drawBtn, this.undoBtn),
-      h("div", { class: "examples" }, this.exLabel, presetList),
-      h("div", { class: "tools" }, this.measureSlot, this.printBtn, h("div", { class: "share-wrap" }, this.shareBtn, this.sharePop)),
+      this.examples,
+      tools,
     );
+    window.addEventListener("resize", () => this.fitExamples());
+    PHONE.addEventListener("change", () => this.fitExamples());
+    requestAnimationFrame(() => this.fitExamples());
+    void document.fonts?.ready.then(() => this.fitExamples());
     slots.mapWrap.append(this.drawHint);
 
     // Floating result card (D-B13, D-B20, D-B22): minimises to its sentence.
@@ -342,7 +402,7 @@ export class Panel {
     };
     hlToggle.addEventListener("click", () => paintHl(slots.card.classList.contains("min")));
     paintHl(true);
-    slots.card.append(h("div", { class: "hl-head" }, h("h2", {}, "Result"), this.hlZone, hlToggle), this.headline);
+    slots.card.append(h("div", { class: "hl-head" }, h("h2", {}, "Result"), this.hlZone, hlToggle), this.typeSeg.el, this.headline);
 
     this.legendEl = h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings and data"),
       h("ul", { class: "swatches" },
@@ -356,8 +416,8 @@ export class Panel {
       h("section", { class: "card" }, h("h2", {}, "Plot"), this.area, this.error,
         h("div", { class: "zone-wrap" }, this.zone), this.warning),
       h("section", { class: "card" },
-        h("div", { class: "field" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
-        h("div", { class: "field" }, h("label", { for: "plan-select" }, "Town plan"), this.planSel),
+        h("div", { class: "field stack" }, h("label", { for: "type-select" }, "Building type"), this.typeSel),
+        h("div", { class: "field stack" }, h("label", { for: "plan-select" }, "Town plan"), this.planSel),
         this.banner),
       h("section", { class: "card" }, h("h2", {}, "Road"), this.roadEmpty, this.roadBody),
       this.legendEl,
@@ -369,14 +429,35 @@ export class Panel {
     );
   }
 
+  /**
+   * D-B23: on desktop, fold the example chips into the "Examples ▾" menu when they do not fit the bar. Measured with
+   * the chips inline, in the same frame, so nothing flickers. Phones always use the scrolling row.
+   */
+  fitExamples() {
+    const ex = this.examples;
+    ex.classList.remove("as-menu", "open");
+    if (PHONE.matches) return;
+    const list = ex.querySelector<HTMLElement>(".presets")!;
+    const bar = ex.parentElement!;
+    if (list.scrollWidth > list.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1) ex.classList.add("as-menu");
+  }
+
   render(v: PanelView) {
     this.printBtn.disabled = !(v.hasPlot && !v.invalidReason && v.site?.kind === "one");
-    this.drawBtn.textContent = v.drawing ? "Drawing… (Esc to cancel)" : v.hasPlot ? "Redraw plot" : "Draw plot";
+    const drawLabel = v.drawing ? "drawing" : v.hasPlot ? "Redraw plot" : "Draw plot";
+    if (drawLabel !== this.drawLabel) {
+      this.drawLabel = drawLabel;
+      // D-B23: the "(Esc to cancel)" part is hidden on phones (no keyboard), so the top bar stays one row.
+      if (v.drawing) this.drawBtn.replaceChildren("Drawing…", h("span", { class: "long" }, " (Esc to cancel)"));
+      else this.drawBtn.textContent = drawLabel;
+      this.fitExamples();
+    }
     this.drawBtn.disabled = v.drawing;
     this.undoBtn.disabled = !v.canUndo;
     this.shareBtn.disabled = !v.hasPlot;
     this.shareBtn.title = v.hasPlot ? "Copy a link to this plot" : "Draw a plot first";
     this.exLabel.textContent = v.hasPlot ? "Examples" : "New here? Start with an example.";
+    this.typeSeg.set(v.type);
     this.drawHint.hidden = !v.drawing;
     this.planSel.value = v.plan;
     this.typeSel.value = v.type;
@@ -497,18 +578,25 @@ export class Panel {
       : "";
 
     // One option per edge; rebuilt only when the edges or the detected road change.
-    const key = JSON.stringify([r.edges.map((x) => x.toFixed(1)), r.detectedEdge, r.detectedName, r.roadEdge == null]);
+    const key = JSON.stringify([r.edges.map((x) => x.toFixed(1)), r.detectedEdge, r.detectedName, r.detectedShort, r.roadEdge == null]);
     if (key !== this.edgeKey) {
       this.edgeKey = key;
       const opts: HTMLOptionElement[] = [];
       if (r.roadEdge == null) opts.push(h("option", { value: "", disabled: "" }, "Pick the edge that faces the road") as HTMLOptionElement);
+      // D-B23: short option text so the closed select is not cut ("Edge 1 · 40 m · Sukhumvit Rd"); the full text is
+      // the option's title and the line under the select.
       r.edges.forEach((len, i) => {
-        const faces = i === r.detectedEdge && r.detectedName ? ` · faces ${r.detectedName}` : "";
-        opts.push(h("option", { value: String(i) }, `Edge ${i + 1} (${fmtM.format(len)} m)${faces}`) as HTMLOptionElement);
+        const faces = i === r.detectedEdge && r.detectedName;
+        const full = `Edge ${i + 1} (${fmtM.format(len)} m)${faces ? ` faces ${r.detectedName}` : ""}`;
+        const short = `Edge ${i + 1} · ${fmtM.format(len)} m${faces ? ` · ${r.detectedShort ?? r.detectedName}` : ""}`;
+        opts.push(h("option", { value: String(i), title: full }, short) as HTMLOptionElement);
       });
       this.edgeSel.replaceChildren(...opts);
     }
     this.edgeSel.value = r.roadEdge == null ? "" : String(r.roadEdge);
+    const sel = this.edgeSel.selectedOptions[0];
+    this.edgeFull.textContent = sel && sel.value !== "" ? sel.title : "";
+    this.edgeFull.hidden = !this.edgeFull.textContent;
 
     // Keep what the user is typing, unless the override changed underneath it (applied, or cleared by a new plot).
     // D-B13: while the range error is showing, the text and the error stay together.
