@@ -201,7 +201,8 @@ export function boot() {
       s.assumptions = { ...s.assumptions, avgUnitM2: m2 }; recompute(); return null;
     },
   });
-  const designsPanel = new DesignsPanel((d) => drawDesign(d));
+  // D-B27: picking a design card frames its height (onPick fires on a card click only, not on every render).
+  const designsPanel = new DesignsPanel((d) => drawDesign(d), () => frameView());
   const designsView = () => {
     let emptyReason: string | null = null;
     if (s.envelope && !s.designsNote && s.designs.length === 0) {
@@ -235,6 +236,8 @@ export function boot() {
     envelopeNote: s.envelopeNote,
     designs: s.designs, checks: s.checks, designsNote: s.designsNote,
     buildings: buildingsView(),
+    assumptions: s.assumptions,
+    dataDates: { zones: zonesLoaded(s.plan)?.fetched || null, roads: s.roads?.fetched ?? null },
   }); designsPanel.render(designsView());
     dockSum.textContent = designsPanel.summary;
     yieldPanel.render({ ...s.assumptions, designs: s.designs.map((d) => ({ id: d.id, name: d.name, nsaM2: d.nsaM2, units: d.units })) });
@@ -468,8 +471,8 @@ export function boot() {
     if (s.tilt && s.envelope && s.envelope.floors.length > 0) {
       if (map.getPitch() < 45) {
         if (s.tilt === "jump") map.jumpTo({ pitch: 50 });
-        else map.easeTo({ pitch: 50, duration: 700 });
-      }
+        else { map.easeTo({ pitch: 50, duration: 700 }); map.once("moveend", () => frameView()); } // D-B27: a drawn plot too
+      } else if (s.tilt === "ease") frameView();
       s.tilt = null;
     }
   }
@@ -626,6 +629,82 @@ export function boot() {
   }
 
   /**
+   * D-B23 / D-B27: screen point (map pixels) of a point `altM` metres above the ground, through the matrix the map draws
+   * with (mercator 0..1 → clip space), so it matches the 3D layers. Null if MapLibre does not expose it.
+   */
+  function projectAlt(ll: LngLat, altM: number): [number, number] | null {
+    type Cam = { projectedCamera?: { mercatorMatrix?: ArrayLike<number> } };
+    const cam = ((map as unknown as { _camera?: Cam })._camera ?? (map as unknown as Cam)).projectedCamera; // MapLibre internal
+    const m = cam?.mercatorMatrix;
+    if (!m) return null;
+    const c = MercatorCoordinate.fromLngLat({ lng: ll[0], lat: ll[1] }, altM);
+    const x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13];
+    const w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15];
+    if (!(w > 0)) return null; // behind the camera
+    return [((x / w + 1) / 2) * mapEl.clientWidth, ((1 - y / w) / 2) * mapEl.clientHeight];
+  }
+
+  /** D-B27: corners closer than this on screen could not be told apart for a drag (R02 drags 25 px). */
+  const MIN_EDGE_PX = 32;
+  /**
+   * D-B27: frames the plot AND what stands on it, up to the selected design's height and the drawn envelope's top, inside
+   * the visible map (the same padding as reveal: card, sheet). Measures the corners at the ground and at that height
+   * through projectAlt, then corrects with synchronous jumpTo steps (no animation, so a project() right after setPlot
+   * stays exact, and one camera change on screen): zoom out (around the centre) while the content is larger than the
+   * free area, never so far that two corners come closer than MIN_EDGE_PX (then the pitch is lowered instead), and
+   * shift the centre (in clamped steps, so a point near the horizon is never used) until it sits in the free area.
+   * Does nothing when everything already fits.
+   */
+  function frameView() {
+    const ring = s.plot;
+    if (!ring || ring.length < 3 || s.invalidReason || !s.envelope || s.envelope.floors.length === 0 || s.dragging || drawer?.isDrawing) return;
+    const shownEnv = s.shownDesign?.fromEnvelope === "below-high-rise" && s.belowEnvelope ? s.belowEnvelope : s.envelope;
+    const top = Math.max(shownEnv.maxHeightM, s.shownDesign && s.designs.includes(s.shownDesign) ? s.shownDesign.heightM : 0);
+    if (!(top > 0)) return;
+    const W = mapEl.clientWidth, H = mapEl.clientHeight;
+    if (W < 50 || H < 50) return;
+    const pad = revealPadding();
+    const box = { l: pad.left, r: W - pad.right, t: pad.top, b: H - pad.bottom };
+    if (box.r - box.l < 40 || box.b - box.t < 40) return;
+    const measure = () => {
+      const ground = ring.map((p) => map.project(p));
+      const tops = ring.map((p) => projectAlt(p, top));
+      if (tops.some((p) => !p)) return null;
+      const xs = [...ground.map((p) => p.x), ...tops.map((p) => p![0])], ys = [...ground.map((p) => p.y), ...tops.map((p) => p![1])];
+      let minEdge = Infinity;
+      for (let i = 0; i < ground.length; i++) {
+        const a = ground[i], c = ground[(i + 1) % ground.length];
+        minEdge = Math.min(minEdge, Math.hypot(a.x - c.x, a.y - c.y));
+      }
+      return { l: Math.min(...xs), r: Math.max(...xs), t: Math.min(...ys), b: Math.max(...ys), minEdge };
+    };
+    // Start from the plot in the middle of the map (the view may have been panned far off, where perspective would
+    // distort every measurement), unless it already fits.
+    const m0 = measure();
+    if (m0 && m0.l >= box.l - 1 && m0.r <= box.r + 1 && m0.t >= box.t - 1 && m0.b <= box.b + 1) return;
+    map.jumpTo({ center: centroid(ring) });
+    for (let k = 0; k < 12; k++) {
+      const m = measure();
+      if (!m) return;
+      if (m.l >= box.l - 1 && m.r <= box.r + 1 && m.t >= box.t - 1 && m.b <= box.b + 1) return;
+      const want = Math.min(((box.r - box.l) / Math.max(1, m.r - m.l)) * 0.95, ((box.b - box.t) / Math.max(1, m.b - m.t)) * 0.95);
+      if (want < 1) {
+        const floor = Math.min(1, MIN_EDGE_PX / Math.max(1, m.minEdge));
+        const pitch = map.getPitch();
+        if (want >= floor) { map.jumpTo({ zoom: map.getZoom() + Math.log2(want) }); continue; }
+        if (pitch > 20) { map.jumpTo({ zoom: map.getZoom() + Math.log2(floor), pitch: Math.max(20, pitch - 10) }); continue; }
+        if (floor < 1) { map.jumpTo({ zoom: map.getZoom() + Math.log2(floor) }); continue; }
+        // As small and as flat as allowed: only centre it.
+      }
+      // Shift: the content's centre to the free area's centre, in steps the ground can take (never near the horizon).
+      const dx = (box.l + box.r) / 2 - (m.l + m.r) / 2, dy = (box.t + box.b) / 2 - (m.t + m.b) / 2;
+      const x = Math.min(W * 0.95, Math.max(W * 0.05, W / 2 - dx)), y = Math.min(H * 0.95, Math.max(H * 0.35, H / 2 - dy));
+      if (Math.abs(x - W / 2) < 1 && Math.abs(y - H / 2) < 1) return;
+      map.jumpTo({ center: map.unproject([x, y]) });
+    }
+  }
+
+  /**
    * Padding that keeps a framed plot (and the design rising from it) clear of what covers the map (D-B22, D-B23).
    * Phones: the bottom sheet's peek covers the map's bottom. Desktop with the card floating over a map >= 700 px wide:
    * pad the LEFT by the card, so a tall design rises beside it, not into it. A narrower map with a floating card
@@ -666,6 +745,7 @@ export function boot() {
     recompute();
     updateHidden();
     render();
+    frameView(); // D-B27: after the tilt, so the tall design and the envelope top are in view
   }
 
   // Boot from the URL (R33): plan, then type, then the plot through loadPlot, then edge and width; one recompute.
@@ -705,16 +785,7 @@ export function boot() {
      * D-B23 (optional, for layout checks): like project(), for a point `altM` metres above the ground, through the
      * matrix the map draws with (mercator 0..1 → clip space). Returns null if MapLibre does not expose it.
      */
-    projectAlt: (ll: LngLat, altM: number): [number, number] | null => {
-      type Cam = { projectedCamera?: { mercatorMatrix?: ArrayLike<number> } };
-      const cam = ((map as unknown as { _camera?: Cam })._camera ?? (map as unknown as Cam)).projectedCamera; // MapLibre internal
-      const m = cam?.mercatorMatrix;
-      if (!m) return null;
-      const c = MercatorCoordinate.fromLngLat({ lng: ll[0], lat: ll[1] }, altM);
-      const x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13];
-      const w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15];
-      return [((x / w + 1) / 2) * mapEl.clientWidth, ((1 - y / w) / 2) * mapEl.clientHeight];
-    },
+    projectAlt,
     /** Orbits the camera and returns frame-time stats in ms (R34, D-27). Optional: not part of the core contract. */
     measureOrbit: (opts?: OrbitOptions) => measureOrbit(map, opts),
   };

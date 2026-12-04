@@ -78,7 +78,7 @@ Not modelled:
 
 See DECISIONS.md.
 
-- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, a summary of every design, full PASS/FAIL/FLAG checklists for the first two designs and the selected one, reconciliation; it says which checklists were left out).
+- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, a summary of every design, full PASS/FAIL/FLAG checklists for at most two designs side by side: the first and the selected one, else the first two (D-B27), reconciliation; it says which checklists were left out).
 - Yield assumptions: editable efficiency and average unit size give sellable area and units per design, labelled as assumptions.
 
 ## Share links
@@ -87,7 +87,7 @@ See DECISIONS.md.
 
 ## Rule toggles
 
-Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback, and the low-rise height cap for low-rise) has an "Apply" checkbox in the rules list. This is a what-if view: the row leads with the change in allowed floor area, then the change in the geometric envelope, and the envelope is labelled "not legal" while any rule is off. Switching a rule off can also lower the allowed floor area: on a narrow road the road setback is less than the 3 m side setback that replaces it.
+Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback, and the low-rise height cap for low-rise) has an "Apply" checkbox in the rules list. This is a what-if view: the row leads with the change in allowed floor area, then the change in the geometric envelope, and the envelope is labelled "not legal" while any rule is off; the Result card then leads with an amber "What-if view: … switched off. Not a legal envelope." (D-B27). Switching a rule off can also lower the allowed floor area: on a narrow road the road setback is less than the 3 m side setback that replaces it.
 
 ## Performance
 
@@ -97,11 +97,11 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 
 - **Drawing aids.** While drawing, a live ruler shows the edge length at the pointer; Backspace or Ctrl/Cmd+Z undoes a corner, and after closing Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo and redo corner drags (Undo button beside Draw plot).
 
-- **Layout (D-B22).** Top bar: Draw/Redraw, Undo, three example plots, Measure, Print report, Share. Left: plot, building type, town plan, road and the yield assumptions. Centre: the 3D map, with the Result card floating at its top-left (a plain-English sentence, a pass/flag verdict, and max floor area, FAR and max height). Right: the allowed envelope and the rules for this plot, one compact row each; click a rule for its source and notes. Under the map: a card per design (up to five, D-B25), the selected design's note and checklist, and the comparison table with a column per design; click a card to show that design in 3D, hover or tap a check for its required and actual values.
+- **Layout (D-B22).** Top bar: Draw/Redraw, Undo, three example plots, Measure, Print report, Share. Left: plot, building type, town plan, road and the yield assumptions. Centre: the 3D map, with the Result card floating at its top-left (a plain-English sentence, a pass/flag verdict, and max floor area, FAR and max height). Right: the allowed envelope and the rules for this plot, one compact row each; click a rule for its source and notes. Under the map: a card per design (up to five, D-B25), the selected design's note and checklist, and the comparison table with a column per design; click a card to show that design in 3D (the camera frames the plot up to that design's height and the envelope top, D-B27), hover or tap a check for its required and actual values; failed and flagged checks are listed first.
 - **Every panel collapses.** The ⟨ ⟩ ▾ buttons on the left panel, the right panel and the designs dock, and the – on the Result card, give the space to the map. Everything starts open on every visit.
 - **Building type up front (D-B23).** Condo | Office | Low-rise is a segmented control at the top of the Result card (arrow keys move between them); the Building type list in the inputs stays and follows it.
 - **Desktop sizes (D-B23).** From 1280 px the Result card floats at the map's top-left and a framed plot is placed to the right of it, so a tall design never rises behind the card. From 900 to 1279 px the card heads the inputs column instead, and the example plots fold into an "Examples ▾" menu when they do not fit the top bar. Map credits are an ⓘ button at the bottom-right that opens the full text.
-- **Phones (under 900 px, D-B23).** One-row top bar (Draw/Redraw, Undo, and a ⋯ menu with Measure, Print report and Share), the example plots as one scrolling row, and the map on the rest of the screen. Everything else is a bottom sheet: collapsed it shows the answer, the verdict, the three figures and the building type; drag or tap its handle for half or full height, where the inputs, rules, designs and comparison scroll with a jump bar. Drawing, corner drags and Measure work with the sheet collapsed.
+- **Phones (under 900 px, D-B23).** One-row top bar (Draw/Redraw, Undo, and a ⋯ menu with Measure, Print report and Share), the example plots as one scrolling row, and the map on the rest of the screen. Everything else is a bottom sheet: collapsed it shows the answer, the verdict, the three figures and the building type; drag or tap its handle for half or full height, where the inputs, rules, designs and comparison scroll with a jump bar. Drawing, corner drags (one finger on a corner, D-B27) and Measure work with the sheet collapsed; tapping a check shows its values right under it.
 
 The Result card only restates the core's result for the current plot; jargon has hover glosses (D-B20).
 

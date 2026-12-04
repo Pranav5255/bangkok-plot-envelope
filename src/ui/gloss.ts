@@ -6,9 +6,10 @@ export const GLOSS: Record<string, string> = {
   row: "ROW: right-of-way, the road reserve width from property line to property line",
   envelope: "Envelope: the 3D space a building may fill",
   setback: "Setback: the required distance from the boundary",
+  bca: "BCA open space: building-control open space, the share of the plot the Building Control Act's ministerial regulation requires to stay open (MR55 ข้อ 33); separate from the zone's OSR", // D-B27
 };
 
-const RE = /\b(GFA|FAR|OSR|ROW)\b|\b(envelope|setback)s?\b/gi;
+const RE = /\b(GFA|FAR|OSR|ROW|BCA)\b|\b(envelope|setback)s?\b/gi;
 
 /** Split text into strings and <abbr> nodes; every jargon word gets its gloss as a tooltip. */
 export function gloss(text: string): (Node | string)[] {
