@@ -41,6 +41,8 @@ Values are for zone พ.3 (2556 plan). Where a value depends on the site, the ex
 | `parking` | Parking spaces | max(1 per 120 m² for a large building, 1 per unit when units are ≥ 60 m²); office 1 per 60 m² | BKK ข้อ 83-85 |
 | `eia` | Flag, not a ban: an environmental impact report is needed | ≥ 80 units or ≥ 4,000 m² (residential); high-rise or extra-large private office | MNRE EIA notification 2566, ลำดับ 31 and 27 |
 
+Notes on the table: `highrise-setback`, `highrise-gate` and MR33 ข้อ 5's FAR ≤ 10 apply only to a design that is 23 m or taller or has 10,000 m² or more (decided from each design's own height and floor area), so the "Mid-rise, below 23 m" design shows them as not applying. The `eia` check must pass (not flag) on the "Under the EIA line" design; on every other design it may flag (D-B25).
+
 `highrise-setback`, `height-plane` and `road-setback` can be switched off (`SiteContext.disabledRules`). Each one reports `offEffect`: what switching it off does to the allowed floor area (the smallest of FAR × plot, the envelope's floor area and the size caps) and, separately, to the geometric envelope, both signed. When the allowed floor area does not move, the limit that binds instead is named, for example "no effect on allowed floor area here: FAR binds" (DECISIONS D-25).
 FAR, open space and the other zone limits cannot be switched off (DECISIONS D-16).
 
@@ -57,6 +59,14 @@ Every design carries a checklist with the same ids, each with the required value
 
 In the app, each design carries a sourced checklist and a GFA / FAR / open-space reconciliation, and a side-by-side table compares them.
 
+Designs (DECISIONS D-14, D-B25). Up to five, each with a one-line note giving the threshold it stays under and what it gives up against the slab:
+- **Full-plate slab**: the largest ground plate the open-space rules allow, stacked to the allowed floor area.
+- **Slender tower** (low-rise: **Compact block**): about half that plate, taller, more open ground.
+- **Mid-rise, below 23 m**: below 23 m and under 10,000 m², so MR33's high-rise rules (6 m all round, the 12 m frontage gate, FAR ≤ 10) do not apply; side setbacks follow MR55 ข้อ 50 (3 m). Shown when the slab or the tower is a high-rise. Drawn in 3D inside its own below-23 m envelope.
+- **Under the EIA line** (condo and low-rise): under 80 units and 4,000 m² (EIA ลำดับ 31), so no EIA report. Units come from the yield assumptions in the panel, so this design moves when you edit them. Shown when another design needs an EIA and this one holds more floor area than any design already under the line.
+- **Podium + tower**: the slab's plate for up to 4 lower floors, the tower's plate above. Shown when it differs from both by ≥ 5% floor area or ≥ 2 floors.
+In code: `generateDesigns(ctx, env, { all: true })`; without the option the core returns the slab and the tower only, exactly as before (the reason is in D-B25).
+
 Not modelled:
 - summed parking for buildings that mix uses;
 - the EIA's "usable area" (GFA is used, which is larger, so the flag errs early);
@@ -68,7 +78,7 @@ Not modelled:
 
 See DECISIONS.md.
 
-- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, both designs with PASS/FAIL/FLAG, reconciliation).
+- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, a summary of every design, full PASS/FAIL/FLAG checklists for the first two designs and the selected one, reconciliation; it says which checklists were left out).
 - Yield assumptions: editable efficiency and average unit size give sellable area and units per design, labelled as assumptions.
 
 ## Share links
@@ -87,7 +97,7 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 
 - **Drawing aids.** While drawing, a live ruler shows the edge length at the pointer; Backspace or Ctrl/Cmd+Z undoes a corner, and after closing Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo and redo corner drags (Undo button beside Draw plot).
 
-- **Layout (D-B22).** Top bar: Draw/Redraw, Undo, three example plots, Measure, Print report, Share. Left: plot, building type, town plan, road and the yield assumptions. Centre: the 3D map, with the Result card floating at its top-left (a plain-English sentence, a pass/flag verdict, and max floor area, FAR and max height). Right: the allowed envelope and the rules for this plot, one compact row each; click a rule for its source and notes. Under the map: Design A and Design B checklists side by side and the comparison table; click a design's header to show it in 3D, hover or tap a check for its required and actual values.
+- **Layout (D-B22).** Top bar: Draw/Redraw, Undo, three example plots, Measure, Print report, Share. Left: plot, building type, town plan, road and the yield assumptions. Centre: the 3D map, with the Result card floating at its top-left (a plain-English sentence, a pass/flag verdict, and max floor area, FAR and max height). Right: the allowed envelope and the rules for this plot, one compact row each; click a rule for its source and notes. Under the map: a card per design (up to five, D-B25), the selected design's note and checklist, and the comparison table with a column per design; click a card to show that design in 3D, hover or tap a check for its required and actual values.
 - **Every panel collapses.** The ⟨ ⟩ ▾ buttons on the left panel, the right panel and the designs dock, and the – on the Result card, give the space to the map. Everything starts open on every visit.
 - **Building type up front (D-B23).** Condo | Office | Low-rise is a segmented control at the top of the Result card (arrow keys move between them); the Building type list in the inputs stays and follows it.
 - **Desktop sizes (D-B23).** From 1280 px the Result card floats at the map's top-left and a framed plot is placed to the right of it, so a tall design never rises behind the card. From 900 to 1279 px the card heads the inputs column instead, and the example plots fold into an "Examples ▾" menu when they do not fit the top bar. Map credits are an ⓘ button at the bottom-right that opens the full text.
@@ -107,5 +117,5 @@ The Result card only restates the core's result for the current plot; jargon has
 - **Zone numbers.** FAR and OSR come from the gazette table, not the city GIS, which has wrong values on some polygons (พ.3-16 shows FAR 8 / OSR 4; the gazette says 7 / 4.5). The app shows both when they differ.
 - **Blank side walls.** You can mark a neighbour edge as a blank wall (no windows, doors or vents). That edge then needs 1 m up to 15 m tall and 2 m below 23 m (BKK ข้อ 55, stricter than MR55 ข้อ 50 ¶2's 0.5 m), instead of 2 m / 3 m; a high-rise keeps 6 m on every side. This lets a narrow shophouse plot (about 4–8 m wide) get a design. Not modelled: a wall on the boundary (0 m, with the neighbour's written consent, MR55 ข้อ 50 ¶2), BKK ข้อ 56's smaller distances for houses ≤ 300 m², and BKK ข้อ 54's per-storey opening rule. Every edge you do not tick is assumed to have openings.
 - **Rules not modelled:** summed parking for mixed uses; the EIA's "usable area" (GFA is used, so the flag comes early); the office tier's operating area (GFA is used, which is stricter); size clauses in zones other than 2556 พ.2/พ.3; fire-code, structural, airport-height and heritage controls; land-use permissions beyond the three building types.
-- **Concept designs are massing studies.** Two simple strategies (full-plate slab and a smaller plate), whole floors only, a fixed floor-to-floor height, and yield assumptions (default 70% sellable, 35 m² average unit) that you can edit in the panel; every yield figure is labelled as an assumption. They are not architectural designs or a permit check.
+- **Concept designs are massing studies.** Five simple strategies (full-plate slab, a smaller plate, a mid-rise below 23 m, a building under the EIA line, a podium with a tower), whole floors only, a fixed floor-to-floor height, and yield assumptions (default 70% sellable, 35 m² average unit) that you can edit in the panel; every yield figure is labelled as an assumption. They are not architectural designs or a permit check.
 

@@ -156,6 +156,14 @@ function slice(ctx: SiteContext, roads: RoadEdge[], blanks: number[], s: Scheme,
   return { floors, planeCut, heightCut };
 }
 
+/**
+ * D-B25: `belowHighRise` drops the high class, so the envelope is the best class below 23 m (mid, the blank-wall
+ * ≤ 15 m class, or low), with their MR55 ข้อ 50 sides, ข้อ 41 road setbacks, the same height plane and size tiers, and
+ * (where the gate passes) the 9,999 m² cap that keeps it out of MR33's extra-large class. This is the envelope a
+ * condo or office gets if it chooses to stay a mid-rise (designs.ts "midrise"). Omitted: the result is as before.
+ */
+export interface EnvelopeOptions { belowHighRise?: boolean }
+
 const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors: [], maxHeightM: 0, maxGfaM2: 0, geomGfaM2: 0, binding });
 
 /**
@@ -177,7 +185,7 @@ const emptyEnvelope = (binding: string[]): Envelope => ({ footprint: [], floors:
  * (blankSideSetbackM) instead of 3 m / 2 m, and a ≤ 15 m class (1 m on blank edges) is tried between them. The
  * high class keeps 6 m on every side. No blank edge = the envelope as before.
  */
-export function computeEnvelope(ctx: SiteContext): Envelope {
+export function computeEnvelope(ctx: SiteContext, opts: EnvelopeOptions = {}): Envelope {
   const rules = zoneRules(ctx.plan, ctx.zoneCode);
   if (!rules) return emptyEnvelope(["zone"]);
   // Bad inputs give an empty envelope with binding ["input"], never a throw: the UI must not crash (A01 review note 4).
@@ -221,7 +229,7 @@ export function computeEnvelope(ctx: SiteContext): Envelope {
   // Road edges: the MR55 ข้อ 41 setback, or with `road-setback` off the side setback of the class.
   const roadOf = (side: number, sideId: Scheme["sideId"], row41: number[]): Pick<Scheme, "roads" | "roadId"> =>
     off.has("road-setback") ? { roads: row41.map(() => side), roadId: sideId } : { roads: row41, roadId: "road-setback" };
-  if (highAllowed && !lowRiseCap) {
+  if (highAllowed && !lowRiseCap && !opts.belowHighRise) {
     if (off.has("highrise-setback")) {
       // MR33 ข้อ 4 off: the MR55 ข้อ 50 side setback (3 m, its class above 9 m) and the ข้อ 41 road setback.
       // A blank wall makes no difference here (D-A10): the what-if keeps one side value for the high class.

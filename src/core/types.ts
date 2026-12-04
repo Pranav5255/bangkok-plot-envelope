@@ -106,6 +106,12 @@ export interface Design {
   parking: number;
   permeableM2: number;
   floorToFloorM: number;
+  // D-B25: one or two plain sentences: the threshold the design stays under and what it trades, numbers from the
+  // designs themselves (e.g. "Stays below 23 m ... Gives up 2,800 m² against the slab.").
+  note?: string;
+  // D-B25: set only when the design was cut from computeEnvelope(ctx, { belowHighRise: true }) (held under 10,000 m²)
+  // instead of the envelope passed to generateDesigns: the mid-rise, and the under-EIA design when that plate held more.
+  fromEnvelope?: "below-high-rise";
 }
 
 export interface Check {

@@ -8,6 +8,10 @@
 //                  and every design floor lies inside the envelope floor at its level.
 //   P3 (R27, R29)  no returned design has a failing check; when no design is returned the envelope names a binding rule.
 //   P4             monotonic sanity where the rules guarantee it (see the comments on each sub-property).
+//   P5 (D-B25)     with { all: true }: ids are unique, slab and tower are the two-argument call's designs, no design
+//                  repeats another, the mid-rise is not a high-rise, the under-EIA design needs no EIA.
+// P2 and P3 run on generateDesigns(ctx, env, { all: true }), so every id (slab, tower, midrise, no-eia, podium) is
+// reconciled and checked; the mid-rise against its own below-23 m envelope (computeEnvelope belowHighRise).
 // Fixed seeds (mulberry32), so a failure is reproducible; a failing case prints its seed and context.
 import { describe, expect, test } from "vitest";
 import * as c from "./index";
@@ -147,7 +151,7 @@ function run(k: Case): Run {
   let hit = memo.get(k.seed);
   if (!hit) {
     const env = c.computeEnvelope(k.ctx);
-    const designs = c.generateDesigns(k.ctx, env);
+    const designs = c.generateDesigns(k.ctx, env, { all: true });
     hit = { env, designs, checks: designs.map((d) => c.checkDesign(k.ctx, d)) };
     memo.set(k.seed, hit);
   }
@@ -207,8 +211,20 @@ function checkEnvelope(k: Case, env: c.Envelope): void {
 
 const checkOf = (cs: c.Check[], id: string) => cs.find((x) => x.id === id);
 
-function checkReconciliation(k: Case, env: c.Envelope, d: c.Design, cs: c.Check[]): void {
+/**
+ * The envelope a design was cut from: a design marked fromEnvelope "below-high-rise" (the mid-rise, and the under-EIA
+ * design when that plate held more) comes from the below-23 m classes (D-B25), held under 10,000 m²; every other
+ * design from the envelope passed to generateDesigns.
+ */
+function envelopeOf(k: Case, env: c.Envelope, d: c.Design): c.Envelope {
+  if (d.fromEnvelope !== "below-high-rise") return env;
+  const mid = c.computeEnvelope(k.ctx, { belowHighRise: true });
+  return { ...mid, maxGfaM2: Math.min(mid.maxGfaM2, 9_999) };
+}
+
+function checkReconciliation(k: Case, mainEnv: c.Envelope, d: c.Design, cs: c.Check[]): void {
   const { ctx } = k, plot = ctx.plot, plotM2 = c.plotArea(plot);
+  const env = envelopeOf(k, mainEnv, d);
   const at = label(k, ` design ${d.id}`);
   expect(d.floors.length, at).toBeGreaterThan(0);
   let sum = 0;
@@ -248,6 +264,17 @@ function checkChecklist(k: Case, d: c.Design, cs: c.Check[]): void {
       || (x.id === "height-plane" && off.has("height-plane"))
       || (x.id === "lowrise-height" && off.has("lowrise-height"));
     expect(ok, `${at} unexpected flag on ${x.id}`).toBe(true);
+  }
+  // D-B25: the designs that exist to stay under a line must stay under it.
+  if (d.id === "no-eia") {
+    expect(checkOf(cs, "eia")?.pass, `${at} no-eia needs an EIA`).toBe(true);
+    expect(d.units, at).toBeLessThan(c.EIA_UNITS);
+    expect(d.gfa, at).toBeLessThan(c.EIA_AREA_M2);
+  }
+  if (d.id === "midrise") {
+    expect(d.fromEnvelope, at).toBe("below-high-rise");
+    expect(c.isHighRiseDesign(d), `${at} mid-rise is a high-rise`).toBe(false);
+    expect(checkOf(cs, "highrise-gate")?.label, at).toMatch(/does not apply/);
   }
 }
 
@@ -293,6 +320,29 @@ describe("core pipeline properties (seeded fuzz, 300 cases each)", () => {
       }
     }
     console.info(`P3: ${cases.length} cases, ${designs} designs checked, ${noFit} reported as not fitting`);
+  }, 60_000);
+
+  test("P5 (D-B25): unique ids, slab and tower as in the two-argument call, no design repeats another", () => {
+    const seen: Record<string, number> = {};
+    for (const k of cases) {
+      const { env, designs: ds } = run(k);
+      const at = label(k);
+      const idList = ds.map((d) => d.id);
+      expect(new Set(idList).size, at).toBe(ds.length);
+      const plain = c.generateDesigns(k.ctx, env);
+      expect(JSON.stringify(ds.slice(0, plain.length).map(({ note: _n, ...d }) => d)), `${at} slab/tower moved`).toBe(JSON.stringify(plain));
+      expect(idList.slice(0, plain.length), at).toEqual(plain.map((d) => d.id));
+      for (let i = 0; i < ds.length; i++) for (let j = i + 1; j < ds.length; j++) {
+        const a = ds[i], b = ds[j];
+        const same = a.floors.length === b.floors.length
+          && a.floors.every((f, n) => Math.abs(f.area - b.floors[n].area) <= 0.01 * Math.max(f.area, b.floors[n].area));
+        expect(same, `${at} ${a.id} repeats ${b.id}`).toBe(false);
+      }
+      for (const d of ds) { seen[d.id] = (seen[d.id] ?? 0) + 1; expect(d.note, `${at} ${d.id} note`).toBeTruthy(); }
+    }
+    console.info(`P5: designs by id ${JSON.stringify(seen)}`);
+    // The new designs must actually occur in the random cases, or P2/P3 prove nothing about them.
+    for (const id of ["midrise", "no-eia", "podium"]) expect(seen[id] ?? 0, id).toBeGreaterThan(10);
   }, 60_000);
 
   // P4a. A wider road. The law does NOT make every rule relax with the road: MR55 ข้อ 41 asks W/10 from the road
@@ -363,7 +413,7 @@ describe("property regressions", () => {
   });
   const pipeline = (k: Case) => {
     const env = c.computeEnvelope(k.ctx);
-    const designs = c.generateDesigns(k.ctx, env);
+    const designs = c.generateDesigns(k.ctx, env, { all: true });
     checkEnvelope(k, env);
     designs.forEach((d) => { const cs = c.checkDesign(k.ctx, d); checkReconciliation(k, env, d, cs); checkChecklist(k, d, cs); });
     return { env, designs };

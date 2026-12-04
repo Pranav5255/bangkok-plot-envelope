@@ -69,6 +69,10 @@ interface State {
   assumptions: { efficiencyPct: number; avgUnitM2: number };
   checks: Record<string, Check[]>;
   designsNote: string | null;
+  /** D-B25: the envelope below 23 m that a design marked fromEnvelope "below-high-rise" was cut from (3D only). */
+  belowEnvelope: Envelope | null;
+  /** D-B25: the design last drawn in 3D, so the envelope drawn with it is the one it was cut from. */
+  shownDesign: Design | null;
   origin: LngLat | null;
   tilt: "jump" | "ease" | null; // tilt once after the first envelope of a newly set plot
   // Surrounding buildings and URL state (B03)
@@ -141,7 +145,7 @@ export function boot() {
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false, canUndo: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     rowOverrideM: null, blankEdges: [], rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
-    designs: [], checks: {}, designsNote: null, origin: null,
+    designs: [], checks: {}, designsNote: null, belowEnvelope: null, shownDesign: null, origin: null,
     assumptions: { efficiencyPct: Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100, avgUnitM2: DEFAULT_ASSUMPTIONS.avgUnitM2 },
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
@@ -184,6 +188,7 @@ export function boot() {
       roadName: rv?.name ?? null, roadRowM: rv?.rowM ?? null, roadSource: rv?.source ?? null,
       blankEdges: s.roadEdge != null ? s.blankEdges.filter((e) => e !== s.roadEdge) : [],
       type: s.type, rules: s.rules, disabledRules: s.disabledRules, envelope: s.envelope, designs: s.designs, checks: s.checks, assumptions: s.assumptions,
+      selectedId: s.shownDesign && s.designs.includes(s.shownDesign) ? s.shownDesign.id : null,
     };
   };
   const yieldPanel = new YieldPanel({
@@ -237,7 +242,12 @@ export function boot() {
 
   /** Draws the selected design (solid) beside the translucent envelope; null clears it. */
   function drawDesign(d: Design | null) {
+    const changed = d?.id !== s.shownDesign?.id;
+    s.shownDesign = d;
+    // D-B25: the print report gives the selected design's full checklist, so it follows a card click.
+    if (changed) report.update(reportView());
     if (!layers) return;
+    drawEnvelope(s.origin);
     layers.setDesign(s.origin, d && s.origin ? d.floors.map((fl) => ({ z: fl.z, top: fl.z + fl.h, polygon: fl.polygon })) : []);
   }
 
@@ -336,21 +346,29 @@ export function boot() {
     const edge: [LngLat, LngLat] | null = plot && origin && e != null && e < plot.length
       ? [toLngLat(origin, plot[e]), toLngLat(origin, plot[(e + 1) % plot.length])] : null;
     layers.setFrontage(s.road?.feature ?? null, edge);
+    drawEnvelope(origin);
+  }
+
+  /** The envelope in 3D: the one the shown design was cut from (D-B25), else the plot's envelope. */
+  function drawEnvelope(origin: LngLat | null) {
+    if (!layers) return;
     const f2f = s.ctx?.floorToFloorM ?? (s.type === "office" ? 3.6 : 3.0);
+    const env = s.shownDesign?.fromEnvelope === "below-high-rise" && s.belowEnvelope && s.designs.includes(s.shownDesign) ? s.belowEnvelope : s.envelope;
     // MR55 ข้อ 44's plane, measured from the road edge (the same edge and width the core used), unless switched off.
     const c = s.ctx;
     const re = c?.roadEdge, row = c?.roadRowM;
     const plane = c && re != null && row != null && re >= 0 && re < c.plot.length && !(c.disabledRules ?? []).includes("height-plane")
       ? { a: c.plot[re], b: c.plot[(re + 1) % c.plot.length], rowM: row } : null;
-    layers.setEnvelope(origin, s.envelope && origin ? s.envelope.floors.map((fl) => ({ z: fl.z, top: fl.z + f2f, polygon: fl.polygon })) : [], plane);
+    layers.setEnvelope(origin, env && origin ? env.floors.map((fl) => ({ z: fl.z, top: fl.z + f2f, polygon: fl.polygon })) : [], plane);
   }
 
   /** Designs and their checklists for a valid envelope. Failures are shown, never swallowed. */
   function computeDesigns(ctx: SiteContext, env: Envelope) {
     try {
-      const designs = generateDesigns(ctx, env);
+      const designs = generateDesigns(ctx, env, { all: true }); // D-B25: all five designs, with notes
       const checks: Record<string, Check[]> = {};
       for (const d of designs) checks[d.id] = checkDesign(ctx, d);
+      s.belowEnvelope = designs.some((d) => d.fromEnvelope === "below-high-rise") ? computeEnvelope(ctx, { belowHighRise: true }) : null;
       s.designs = designs;
       s.checks = checks;
     } catch (err) {
@@ -377,6 +395,7 @@ export function boot() {
     s.rulesNote = null;
     s.envelopeNote = null;
     s.designs = [];
+    s.belowEnvelope = null;
     s.checks = {};
     s.designsNote = null;
     let origin: LngLat | null = null;
