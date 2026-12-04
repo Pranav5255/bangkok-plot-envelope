@@ -711,6 +711,7 @@ export class YieldPanel {
       let handled: string | null = null;
       const apply = () => {
         const raw = input.value.trim();
+        delete input.dataset.dirty;
         if (raw === handled) return; // Enter then blur/change must not recompute twice
         handled = raw;
         const n = Number(raw);
@@ -721,7 +722,9 @@ export class YieldPanel {
         if (err) input.dataset.invalid = "true"; else delete input.dataset.invalid;
       };
       input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") apply(); });
-      input.addEventListener("input", () => { handled = null; });
+      // D-B25: typed but not applied yet; render() must not overwrite it (a render between typing and Enter, e.g. when
+      // the per-rule effects arrive, used to put the old value back and lose the edit: R49 flaked on main).
+      input.addEventListener("input", () => { handled = null; input.dataset.dirty = "true"; });
       input.addEventListener("change", apply);
       input.addEventListener("blur", () => {
         apply();
@@ -742,8 +745,8 @@ export class YieldPanel {
     // Remember the applied value; a rejected entry is reset to it on blur. While invalid input is still being edited, leave it.
     this.eff.dataset.lastValid = String(v.efficiencyPct);
     this.size.dataset.lastValid = String(v.avgUnitM2);
-    if (!this.eff.dataset.invalid) this.eff.value = String(v.efficiencyPct);
-    if (!this.size.dataset.invalid) this.size.value = String(v.avgUnitM2);
+    if (!this.eff.dataset.invalid && !this.eff.dataset.dirty) this.eff.value = String(v.efficiencyPct);
+    if (!this.size.dataset.invalid && !this.size.dataset.dirty) this.size.value = String(v.avgUnitM2);
     this.list.replaceChildren(...v.designs.map((d) => h("p", { class: "yield-row" },
       h("strong", {}, `${d.name}: `),
       h("span", { "data-testid": `yield-nsa-${d.id}` }, `${yfmt.format(d.nsaM2)} m² sellable (assumed)`),
