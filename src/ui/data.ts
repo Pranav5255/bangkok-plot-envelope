@@ -126,6 +126,8 @@ export interface RoadSet {
   conflicts: Map<string, number[]>;
   /** meta.boxes: the areas the roads were fetched for; null if the file has none. Ways extend past them, but the ways that join them there are not in the data. */
   boxes: BakeBox[] | null;
+  /** D-B27: meta.fetched, the snapshot date of the road file; null when absent. */
+  fetched: string | null;
 }
 
 let roadsP: Promise<RoadSet> | null = null;
@@ -153,14 +155,15 @@ export function parseRoads(fc: GeoJSON.FeatureCollection): RoadSet {
     roads.push({ id, props, coords, bbox: bboxOf(coords), feature: f as GeoJSON.Feature<GeoJSON.LineString> });
   });
   const conflicts = new Map<string, number[]>();
-  const meta = (fc as { meta?: { registry_conflicts?: { entries?: { name?: string; row?: number }[] }[]; boxes?: BakeBox[] } }).meta;
+  const meta = (fc as { meta?: { registry_conflicts?: { entries?: { name?: string; row?: number }[] }[]; boxes?: BakeBox[]; fetched?: string } }).meta;
   for (const c of meta?.registry_conflicts ?? []) {
     const rows = [...new Set((c.entries ?? []).map((e) => e.row).filter((r): r is number => typeof r === "number"))].sort((a, b) => a - b);
     for (const e of c.entries ?? []) if (e.name) conflicts.set(e.name, rows);
   }
   // The bake boxes the roads were fetched for (D-B14: a road-link walk that leaves them is "unknown").
   const boxes = Array.isArray(meta?.boxes) && meta.boxes.length ? meta.boxes : null;
-  return { roads, geojson: fc, conflicts, boxes };
+  const fetched = typeof meta?.fetched === "string" && meta.fetched ? meta.fetched : null;
+  return { roads, geojson: fc, conflicts, boxes, fetched };
 }
 
 /** Public roads (LineStrings) with right-of-way and its source (D-3). Shared promise; a failed load can be retried. */

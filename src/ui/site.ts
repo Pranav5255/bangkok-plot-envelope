@@ -51,16 +51,31 @@ export function lookupSite(ring: LngLatRing, plan: Plan): SiteResult {
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const [x, y] of ring) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
 
-  const codes = new Set<string>();
+  const codes: (string | null)[] = [];
   for (const z of zones.parts) {
     const [zw, zs, ze, zn] = z.bbox;
     if (zw > e || ze < w || zs > n || zn < s) continue;
     if (distanceToNearestM(plot, [local(z.outer)]) !== 0) continue;
     if (z.holes.some((h) => insideHole(plot, local(h)))) continue;
-    codes.add(z.code ? normalizeZoneCode(z.code) : UNNAMED_DRAFT);
+    codes.push(z.code);
   }
-  const list = [...codes].sort();
-  if (list.length === 0) return { kind: "outside" };
+  return siteFromCodes(codes);
+}
+
+/**
+ * The zone verdict from the codes of every polygon the plot shares a point with (D-11: touching a real zone counts).
+ * D-B27: a polygon with no code (the draft's roads, water and planned roads, FAR 0) is not a zone, so it never makes a
+ * plot "multi"; it is named only when the plot touches nothing else.
+ */
+export function siteFromCodes(codes: (string | null | undefined)[]): SiteResult {
+  const named = new Set<string>();
+  let unnamed = false;
+  for (const c of codes) {
+    const t = typeof c === "string" ? normalizeZoneCode(c) : "";
+    if (t) named.add(t); else unnamed = true;
+  }
+  const list = [...named].sort();
+  if (list.length === 0) return unnamed ? { kind: "one", code: UNNAMED_DRAFT } : { kind: "outside" };
   if (list.length > 1) return { kind: "multi", codes: list };
   return { kind: "one", code: list[0] };
 }

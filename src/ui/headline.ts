@@ -1,6 +1,7 @@
 // Headline "Result" card text (D-B13). A pure restatement of core output: zone rules, envelope, designs and checks
 // are passed in and only formatted here. No rule maths.
-import type { BuildingType, Check, Design, Envelope, ZoneRules } from "../core";
+import { DEFAULT_ASSUMPTIONS, type BuildingType, type Check, type Design, type Envelope, type ZoneRules } from "../core";
+import { fmtArea } from "./fmtarea";
 
 export interface HeadlineInput {
   hasPlot: boolean;
@@ -16,12 +17,18 @@ export interface HeadlineInput {
   roadEstimated?: boolean;
   /** D-B20: building type, for the plain-English sentence. */
   type?: BuildingType;
+  /** D-B27: plain names of the rules switched off in state (what-if view); empty or absent = the legal envelope. */
+  offRules?: string[];
+  /** D-B27: the yield assumptions in state (percent, m²), to say when they are not the defaults. */
+  assumptions?: { efficiencyPct: number; avgUnitM2: number };
 }
 
 export type Headline =
   | { kind: "empty"; text: string }
   | { kind: "unavailable"; text: string }
-  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string; estimated: boolean; sentence: string; verdict: string; flags: string[] };
+  | { kind: "ready"; zoneLine: string; rows: { k: string; v: string }[]; designs: string; estimated: boolean; sentence: string; verdict: string; flags: string[];
+    /** D-B27: "What-if view: road setback switched off. Not a legal envelope." when any rule is off, else null. */
+    whatIf: string | null };
 
 export const EMPTY_TEXT = "Pick an example plot or draw one to see what it allows.";
 
@@ -35,7 +42,7 @@ export function formatHeadline(i: HeadlineInput): Headline {
   if (!i.zoneCode || !e) return { kind: "unavailable", text: i.reason ?? "Allowed envelope: not available yet" };
   if (e.floors.length === 0) return { kind: "unavailable", text: "Nothing can be built on this plot." };
   const zoneLine = i.zone ? `${i.zoneCode} · ${i.zone.nameEn}` : i.zoneCode;
-  const rows = [{ k: "Max floor area (GFA)", v: `${fmt0.format(e.maxGfaM2)} m²` }];
+  const rows = [{ k: "Max floor area (GFA)", v: `${fmtArea(e.maxGfaM2)} m²` }];
   if (i.zone) rows.push({ k: "Max FAR (zone)", v: fmtFar.format(i.zone.far) });
   rows.push({ k: "Max height", v: `${fmt1.format(e.maxHeightM)} m · ${fmt0.format(e.floors.length)} floors` });
   let designs: string;
@@ -49,7 +56,21 @@ export function formatHeadline(i: HeadlineInput): Headline {
     designs = `${pass} of ${i.designs.length} designs pass all checks${flagged > 0 ? ` (${flagged} with a flag to review)` : ""}`;
   }
   const verdict = i.designsNote || i.designs.length === 0 ? designs : verdictText(i);
-  return { kind: "ready", zoneLine, rows, designs, estimated: !!i.roadEstimated, sentence: sentenceText(i, e), verdict, flags: flagLabels(i) };
+  return { kind: "ready", zoneLine, rows, designs, estimated: !!i.roadEstimated, sentence: sentenceText(i, e), verdict, flags: flagLabels(i), whatIf: whatIfText(i.offRules) };
+}
+
+/** D-B27: the what-if warning, from the switched-off rules in state (never a rule recomputed here). */
+export function whatIfText(off: string[] | undefined): string | null {
+  if (!off || off.length === 0) return null;
+  const list = off.length === 1 ? off[0] : `${off.slice(0, -1).join(", ")} and ${off[off.length - 1]}`;
+  return `What-if view: ${list} switched off. Not a legal envelope.`;
+}
+
+/** D-B27: "with the default assumptions", or "with your assumptions (90% sellable, 25 m² units)" once either is edited. */
+export function assumptionsText(a: HeadlineInput["assumptions"]): string {
+  const defPct = Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100;
+  if (!a || (a.efficiencyPct === defPct && a.avgUnitM2 === DEFAULT_ASSUMPTIONS.avgUnitM2)) return "with the default assumptions";
+  return `with your assumptions (${fmt1.format(a.efficiencyPct)}% sellable, ${fmt1.format(a.avgUnitM2)} m² units)`;
 }
 
 /** Round to a figure a person would say: nearest 100 from 1,000 up, nearest 10 below. */
@@ -65,9 +86,10 @@ export function sentenceText(i: HeadlineInput, e: Envelope): string {
   const type = i.type ?? "condo";
   if (type === "office") return `${lead} and about ${area} of office floor area.`;
   const units = Math.max(0, ...i.designs.map((d) => d.units));
-  const word = type === "lowrise" ? "houses" : "condo units";
+  // D-B27: a low-rise design is a block of up to 7 floors, not houses: "units".
+  const word = type === "lowrise" ? "units" : "condo units";
   const u = units >= 10 ? Math.round(units / 10) * 10 : units;
-  const tail = units > 0 ? ` — roughly ${fmt0.format(u)} ${word} with the default assumptions` : "";
+  const tail = units > 0 ? ` — roughly ${fmt0.format(u)} ${word} ${assumptionsText(i.assumptions)}` : "";
   return `${lead} and about ${area} of floor area${tail}.`;
 }
 

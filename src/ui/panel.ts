@@ -10,8 +10,9 @@ import { formatHeadline } from "./headline";
 import { gloss } from "./gloss";
 import { TypeSegment } from "./typeseg";
 import { PHONE } from "./sheet";
+import { fmtArea } from "./fmtarea";
 
-export const OUTSIDE_MSG = "This plot is outside the data area (On Nut and Phrom Phong). No rules are computed.";
+export const OUTSIDE_MSG = "This plot is outside the data area (On Nut, Phrom Phong and Phaya Thai). No rules are computed.";
 
 export interface PanelView {
   hasPlot: boolean;
@@ -38,6 +39,10 @@ export interface PanelView {
   checks?: Record<string, Check[]>;
   designsNote?: string | null;
   buildings: BuildingsView;
+  /** D-B27: yield assumptions in state, so the Result sentence can say when they are the user's own. */
+  assumptions?: { efficiencyPct: number; avgUnitM2: number };
+  /** D-B27: snapshot dates of the zones (selected plan) and roads files, read from their meta; null when absent. */
+  dataDates?: { zones: string | null; roads: string | null };
 }
 
 /** The surrounding-buildings legend (D-7, D-8). Every number comes from the loaded file. */
@@ -115,6 +120,11 @@ export const BINDING: Record<string, string> = {
   "condo-tier": "condo size tier (road width / station)", "floor-height": "floor height", parking: "parking", eia: "EIA threshold",
   zone: "zone rules not transcribed",
   "blank-side-setback": "blank side walls (1 m only up to 15 m)",
+  "lowrise-height": "low-rise height cap (below 23 m)", // D-B27: was shown as the raw id
+};
+/** D-B27: plain names of the switchable rules, for the Result card's what-if line. */
+export const OFF_NAME: Record<string, string> = {
+  "road-setback": "road setback", "highrise-setback": "high-rise setback", "height-plane": "height plane", "lowrise-height": "low-rise height cap",
 };
 const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const fmtM = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -203,6 +213,7 @@ export class Panel {
   readonly legendEl: HTMLElement;
 
   private hlCard!: HTMLElement;
+  private dataDates: PanelView["dataDates"] | null = null;
 
   constructor(slots: PanelSlots, handlers: PanelHandlers, presets: Preset[]) {
     this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
@@ -507,6 +518,7 @@ export class Panel {
     this.renderRoad(v.road);
     this.renderEnvelope(v);
     this.rulesSec.render(v);
+    this.dataDates = v.dataDates ?? null;
     this.renderLegend(v.buildings);
   }
 
@@ -518,6 +530,7 @@ export class Panel {
       hasPlot: v.hasPlot, zoneCode: one ? one.code : null, zone: one ? zoneRules(v.plan, one.code) : null,
       envelope: one ? v.envelope : null, designs: v.designs ?? [], checks: v.checks ?? {}, designsNote: v.designsNote ?? null, reason,
       roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending, type: v.type,
+      offRules: v.disabledRules.map((id) => OFF_NAME[id] ?? id), assumptions: v.assumptions,
     });
     // D-B26: the card takes map space, so it only shows once a plot exists (drawn or an example); a plot that gets no
     // envelope still shows the card, because it carries the reason.
@@ -525,11 +538,14 @@ export class Panel {
     this.headline.replaceChildren();
     this.hlZone.textContent = r.kind === "ready" ? r.zoneLine : "";
     if (r.kind !== "ready") { this.headline.append(h("p", { class: `hl-sentence${r.kind === "empty" ? " muted" : ""}` }, r.text)); return; }
+    // D-B27: before anything else (and kept when minimised): the draft plan, and the what-if warning in amber.
+    if (v.plan === "draft") this.headline.append(h("p", { class: "hl-draft", "data-testid": "headline-draft" }, "DRAFT plan, not in force"));
+    if (r.whatIf) this.headline.append(h("p", { class: "hl-whatif", role: "status", "data-testid": "headline-not-legal" }, r.whatIf));
     // D-B22: sentence first (kept when minimised), then the verdict and three chips (max GFA, FAR, max height).
     this.headline.append(
       h("p", { class: "hl-sentence", "data-testid": "headline-sentence" }, r.sentence),
       h("div", { class: "hl-more" },
-        h("p", { class: "hl-verdict", "data-testid": "headline-verdict" }, r.verdict),
+        h("p", { class: `hl-verdict${r.whatIf ? " whatif" : ""}`, "data-testid": "headline-verdict" }, r.verdict),
         h("div", { class: "hl-chips" }, ...r.rows.map((x) => h("div", { class: "chip" }, h("span", { class: "k" }, ...gloss(x.k)), h("span", { class: "v" }, x.v)))),
         h("p", { class: "hl-designs sr-only", "data-testid": "headline-designs" }, r.designs),
         ...(r.estimated ? [h("p", { class: "hl-estimated" }, "Road width estimated: check it in the Road box")] : [])));
@@ -553,6 +569,10 @@ export class Panel {
       `Buildings: ${b.sourceName ?? "extract"}${b.release ? ` ${b.release}` : ""}${b.fetched ? `, fetched ${b.fetched}` : ""}`,
       `heights: Google Open Buildings 2.5D${b.gobYear ? ` (${b.gobYear})` : ""}`,
     ];
+    // D-B27: the zones and roads snapshot dates too, read from their files' meta (never typed).
+    const dd = this.dataDates;
+    if (dd?.zones) date.push(`zones: BMA GIS, fetched ${dd.zones}`);
+    if (dd?.roads) date.push(`roads: OSM + BMA registry, fetched ${dd.roads}`);
     this.legendDate.textContent = date.join(" · ");
     if (b.hidden > 0) {
       this.legendHidden.hidden = false;
@@ -673,8 +693,8 @@ export class Panel {
     el.append(
       ...(v.disabledRules.length > 0 ? [h("p", { class: "alert-off", "data-testid": "not-legal" },
         `Not legal: ${v.disabledRules.length} rule(s) switched off`)] : []),
-      row("Max floor area (GFA)", `${fmt0.format(e.maxGfaM2)} m²`),
-      row("Geometric envelope", `${fmt0.format(e.geomGfaM2)} m²`),
+      row("Max floor area (GFA)", `${fmtArea(e.maxGfaM2)} m²`),
+      row("Geometric envelope", `${fmtArea(e.geomGfaM2)} m²`),
       row("Max height", `${fmtM.format(e.maxHeightM)} m`),
       row("Floors", fmt0.format(e.floors.length)),
       h("p", { class: "binding" }, ...gloss(`Limited by: ${e.binding.map(lab).join(", ") || "nothing else"}`)),

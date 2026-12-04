@@ -46,8 +46,8 @@ describe("plain-English sentence and verdict (D-B20)", () => {
   it("office: floor area only, no units", () => {
     expect(ready(formatHeadline({ ...withUnits, type: "office" })).sentence).toBe("You can build up to 46 floors (138 m) and about 9,800 m² of office floor area.");
   });
-  it("lowrise: houses only when the yield gives them", () => {
-    expect(ready(formatHeadline({ ...withUnits, type: "lowrise", designs: [du("a", 7)] })).sentence).toContain("roughly 7 houses");
+  it("lowrise: units (a block, not houses; D-B27) only when the yield gives them", () => {
+    expect(ready(formatHeadline({ ...withUnits, type: "lowrise", designs: [du("a", 7)] })).sentence).toContain("roughly 7 units with");
     expect(ready(formatHeadline({ ...withUnits, type: "lowrise", designs: [du("a", 0)] })).sentence).toBe("You can build up to 46 floors (138 m) and about 9,800 m² of floor area.");
   });
   it("unavailable envelope keeps the reason and has no sentence", () => {
@@ -82,5 +82,26 @@ describe("more designs (D-B25)", () => {
     const designs = [dg("slab", 9000), dg("tower", 9000), dg("midrise", 5000)];
     expect(ready(formatHeadline({ ...base, designs, checks: { slab: ok, tower: ok, midrise: [c(false)] } })).verdict).toBe("2 of 3 designs pass.");
     expect(ready(formatHeadline({ ...base, checks: { a: ok, b: ok } })).verdict).toBe("Both designs pass.");
+  });
+});
+
+describe("what-if view and edited assumptions (D-B27)", () => {
+  const ready = (r: Headline) => { if (r.kind !== "ready") throw new Error(r.kind); return r; };
+  const e46 = { ...env, floors: new Array(46).fill({}), maxHeightM: 138, maxGfaM2: 9806 } as unknown as Envelope;
+  const withUnits = { ...base, envelope: e46, type: "condo" as const, designs: [{ id: "a", units: 191 } as Design] , checks: { a: [c(true)] } };
+  it("a switched-off rule makes the card say it is not legal; none leaves it null", () => {
+    expect(ready(formatHeadline(base)).whatIf).toBeNull();
+    expect(ready(formatHeadline({ ...base, offRules: [] })).whatIf).toBeNull();
+    expect(ready(formatHeadline({ ...base, offRules: ["road setback"] })).whatIf).toBe("What-if view: road setback switched off. Not a legal envelope.");
+    expect(ready(formatHeadline({ ...base, offRules: ["road setback", "height plane"] })).whatIf)
+      .toBe("What-if view: road setback and height plane switched off. Not a legal envelope.");
+  });
+  it("says 'your assumptions' with the values once they differ from the defaults", () => {
+    expect(ready(formatHeadline({ ...withUnits, assumptions: { efficiencyPct: 70, avgUnitM2: 35 } })).sentence).toContain("with the default assumptions");
+    expect(ready(formatHeadline({ ...withUnits, assumptions: { efficiencyPct: 90, avgUnitM2: 25 } })).sentence)
+      .toBe("You can build up to 46 floors (138 m) and about 9,800 m² of floor area — roughly 190 condo units with your assumptions (90% sellable, 25 m² units).");
+  });
+  it("a max floor area just under the EIA line is floored", () => {
+    expect(ready(formatHeadline({ ...base, envelope: { ...env, maxGfaM2: 3999.96 } as Envelope })).rows[0].v).toBe("3,999 m²");
   });
 });

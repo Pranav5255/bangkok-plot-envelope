@@ -1,6 +1,6 @@
 // Plot drawing and vertex dragging on the map. Vertices are kept exactly as clicked: never hulled or reordered.
 import type * as GeoJSON from "geojson"; // ships with maplibre-gl (its own types depend on it)
-import type { GeoJSONSource, Map as MlMap, MapLayerMouseEvent, MapMouseEvent } from "maplibre-gl";
+import type { GeoJSONSource, Map as MlMap, MapLayerMouseEvent, MapLayerTouchEvent, MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import type { LngLat, LngLatRing } from "./data";
 import { distanceM } from "./measure";
 import { History } from "./drawhistory";
@@ -57,6 +57,12 @@ export class PlotDrawer {
     map.on("mousedown", "plot-vertex", (e) => this.onVertexDown(e));
     map.on("mousemove", (e) => this.onMove(e));
     map.on("mouseup", () => this.endDrag());
+    // D-B27: a one-finger touch on a corner drags it too (phones). The map's own touch pan is suppressed for the drag
+    // (preventDefault on the touchstart, plus dragPan off), the same move/end path as the mouse.
+    map.on("touchstart", "plot-vertex", (e) => { if (e.points.length === 1) this.onVertexDown(e); });
+    map.on("touchmove", (e) => { if (this.drag) { e.preventDefault(); this.onMove(e); } });
+    map.on("touchend", () => this.endDrag());
+    map.on("touchcancel", () => this.endDrag());
     window.addEventListener("mouseup", () => this.endDrag());
     map.on("mouseenter", "plot-vertex", () => { if (!this.drawing && !this.blocked()) map.getCanvas().style.cursor = "move"; });
     map.on("mouseleave", "plot-vertex", () => { if (!this.drawing && !this.drag && !this.blocked()) map.getCanvas().style.cursor = ""; });
@@ -257,7 +263,7 @@ export class PlotDrawer {
     });
   }
 
-  private onVertexDown(e: MapLayerMouseEvent) {
+  private onVertexDown(e: MapLayerMouseEvent | MapLayerTouchEvent) {
     if (this.drawing || this.blocked() || !this.ring) return;
     const i = Number(e.features?.[0]?.properties?.i);
     if (!Number.isInteger(i) || i < 0 || i >= this.ring.length) return;
@@ -269,7 +275,7 @@ export class PlotDrawer {
     this.map.getCanvas().style.cursor = "grabbing";
   }
 
-  private onMove(e: MapMouseEvent) {
+  private onMove(e: MapMouseEvent | MapTouchEvent) {
     if (this.drawing) {
       this.pointer = { ll: [e.lngLat.lng, e.lngLat.lat], x: e.point.x, y: e.point.y };
       this.schedule();

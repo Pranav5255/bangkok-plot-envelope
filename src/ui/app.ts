@@ -235,6 +235,8 @@ export function boot() {
     envelopeNote: s.envelopeNote,
     designs: s.designs, checks: s.checks, designsNote: s.designsNote,
     buildings: buildingsView(),
+    assumptions: s.assumptions,
+    dataDates: { zones: zonesLoaded(s.plan)?.fetched || null, roads: s.roads?.fetched ?? null },
   }); designsPanel.render(designsView());
     dockSum.textContent = designsPanel.summary;
     yieldPanel.render({ ...s.assumptions, designs: s.designs.map((d) => ({ id: d.id, name: d.name, nsaM2: d.nsaM2, units: d.units })) });
