@@ -76,7 +76,7 @@ describe("more designs (D-B25)", () => {
     const designs = [dg("slab", 12025), dg("tower", 12487), dg("midrise", 8827, 176), dg("no-eia", 3999.6, 79)];
     const checks = { slab: ok, tower: ok, midrise: ok, "no-eia": ok };
     expect(ready(formatHeadline({ ...base, designs, checks })).verdict).toBe(
-      "4 of 4 designs pass. A mid-rise below 23 m avoids the high-rise rules (−3,200 m²); a 79-unit design avoids the EIA report (−8,000 m²).");
+      "4 of 4 designs pass. A mid-rise below 23 m avoids the high-rise rules (−3,200 m²); keeping to 79 units avoids the EIA (−8,000 m²).");
   });
   it("a regulation design that fails is not offered as a way out; two designs read as before", () => {
     const designs = [dg("slab", 9000), dg("tower", 9000), dg("midrise", 5000)];

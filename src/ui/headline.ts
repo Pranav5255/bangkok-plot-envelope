@@ -102,7 +102,7 @@ export function verdictText(i: HeadlineInput): string {
 
 /**
  * D-B25: one sentence on the designs that are a regulatory choice, when they exist and pass: "A mid-rise below 23 m
- * avoids the high-rise rules (−2,800 m²)." / "A 79-unit design avoids the EIA (−8,100 m²)." The floor area given up is
+ * avoids the high-rise rules (−2,800 m²)." / "Keeping to 79 units avoids the EIA (−8,100 m²)." The floor area given up is
  * against the slab, rounded as in the sentence (roundArea). Empty when neither design is there.
  */
 export function regulationText(i: HeadlineInput): string {
@@ -117,7 +117,7 @@ export function regulationText(i: HeadlineInput): string {
   const mid = i.designs.find((d) => d.id === "midrise");
   if (mid && ok(mid)) parts.push(`a mid-rise below 23 m avoids the high-rise rules${cost(mid)}`);
   const eia = i.designs.find((d) => d.id === "no-eia");
-  if (eia && ok(eia)) parts.push(`${eia.units > 0 ? `a ${fmt0.format(eia.units)}-unit design` : "a design under the EIA line"} avoids the EIA report${cost(eia)}`);
+  if (eia && ok(eia)) parts.push(`${eia.units > 0 ? `keeping to ${fmt0.format(eia.units)} units` : "staying under the EIA line"} avoids the EIA${cost(eia)}`);
   if (!parts.length) return "";
   const text = parts.join("; ");
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;

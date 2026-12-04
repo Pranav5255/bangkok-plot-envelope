@@ -10,7 +10,7 @@
   --left-w: 300px;
   --right-w: 352px;
   --rail-w: 40px;
-  --dock-h: clamp(190px, 29vh, 262px);
+  --dock-h: clamp(200px, 32vh, 290px); /* D-B25: + the design card row (was clamp(190px, 29vh, 262px)) */
   --warn-bg: #fff4e5;
   --warn-ink: #8a4b00;
 }
@@ -234,10 +234,10 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
    with the reconciliation (right). Up to five designs: the cards and the table scroll sideways, never clip. */
 .dock-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(220px, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 .dcards { grid-column: 1 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px 5px; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
-.tab.dcard { flex: 1 1 0; min-width: 138px; width: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 3px 8px 4px; line-height: 1.25; }
-.dcard .tname { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dcard .tsum { font-size: 11.5px; text-align: right; }
-.dcard .tnums { grid-column: 1 / -1; font-size: 11.5px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tab.dcard { flex: 1 1 0; min-width: 146px; width: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px 8px 4px; line-height: 1.25; }
+.dcard .tname { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dcard .tnums, .dcard .tsum { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dcard .tnums { color: var(--muted); }
 .dcard.on .tnums { color: #fff; }
 .dnote { font-size: 11.5px; line-height: 1.35; margin: 0 0 5px; color: var(--ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
 .dnote.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
@@ -357,7 +357,7 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 }
 /* 900-1279 px: narrower panels; the Result card heads the inputs column instead of covering a small map. */
 @media (max-width: 1279px) {
-  :root { --left-w: 268px; --right-w: 276px; --dock-h: clamp(190px, 31vh, 262px); }
+  :root { --left-w: 268px; --right-w: 276px; --dock-h: clamp(200px, 34vh, 290px); }
   .hl-card { grid-area: card; position: relative; top: auto; left: auto; width: auto; max-height: none; margin: 8px 8px 0; z-index: 1; box-shadow: none; }
   .shell[data-left="closed"] .hl-card { grid-area: map; position: absolute; top: 10px; left: 10px; width: min(320px, calc(100% - 70px)); max-height: calc(100% - 50px); margin: 0; z-index: 3; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
   .side-left { border-top: 0; }

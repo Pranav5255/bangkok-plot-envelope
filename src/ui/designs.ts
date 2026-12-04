@@ -107,12 +107,12 @@ export class DesignsPanel {
       const passed = cs.filter((c) => c.pass === true).length;
       sums.push(`${shortOf(d)} ${passed}/${cs.length}`);
       const on = d.id === sel.id;
-      const nums = `${fmt0.format(d.gfa)} m² · ${fmt1.format(d.heightM)} m · ${d.floors.length} fl${d.units > 0 ? ` · ${fmt0.format(d.units)} units` : ""}`;
+      const nums = `${fmt0.format(d.gfa)} m² · ${fmt1.format(d.heightM)} m · ${d.floors.length} fl`;
       const tab = h("button", {
         type: "button", class: `tab dcard${on ? " on" : ""}`, "aria-pressed": String(on),
         "data-testid": `design-tab-${d.id}`, title: `${d.name}${on ? " (shown in 3D)" : ""}${d.note ? `. ${d.note}` : ""}`,
       }, h("span", { class: "tname" }, d.name), h("span", { class: "tnums" }, nums),
-      h("span", { class: "tsum" }, `${passed}/${cs.length} checks pass${on ? " · in 3D" : ""}`));
+      h("span", { class: "tsum" }, `${d.units > 0 ? `${fmt0.format(d.units)} units · ` : ""}${passed}/${cs.length} pass`));
       tab.addEventListener("click", () => { this.selected = d.id; this.last = null; this.render(v); });
       cards.append(tab);
     }
@@ -134,6 +134,13 @@ export class DesignsPanel {
       cards, lists, h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
     grid.style.setProperty("--ncols", String(v.designs.length));
     root.append(grid);
+    // D-B25: on a narrow dock the card row scrolls sideways; keep the selected card in view.
+    requestAnimationFrame(() => {
+      const t = cards.querySelector<HTMLElement>(".dcard.on");
+      if (!t || cards.scrollWidth <= cards.clientWidth) return;
+      const x = t.offsetLeft - cards.offsetLeft;
+      if (x < cards.scrollLeft || x + t.offsetWidth > cards.scrollLeft + cards.clientWidth) cards.scrollLeft = x - 8;
+    });
   }
 
   private checklist(d: Design, checks: Check[]): HTMLElement {
