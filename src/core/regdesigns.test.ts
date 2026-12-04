@@ -212,3 +212,37 @@ describe("computeEnvelope belowHighRise option", () => {
     }
   });
 });
+
+// R32 with all five designs: timing asserted only in the quiet dedicated run (PERF=1, `npm run test:perf`), as in
+// core.test.ts and robust.test.ts; otherwise the numbers are only printed.
+const PERF = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.PERF === "1";
+describe("R32 timing with { all: true } (rules, envelope, five designs, checks)", () => {
+  const CIRCLE200: c.Ring = Array.from({ length: 200 }, (_, i) => {
+    const t = (2 * Math.PI * i) / 200;
+    return [40 * Math.cos(t), 40 * Math.sin(t)] as [number, number];
+  });
+  const pipeline = (ctx: Ctx) => {
+    c.listRules(ctx);
+    const env = c.computeEnvelope(ctx);
+    return c.generateDesigns(ctx, env, { all: true }).map((d) => c.checkDesign(ctx, d));
+  };
+  const time = (ctx: Ctx, runs: number) => {
+    for (let i = 0; i < 3; i++) pipeline(ctx);
+    const ms: number[] = [];
+    for (let i = 0; i < runs; i++) { const t0 = performance.now(); pipeline(ctx); ms.push(performance.now() - t0); }
+    ms.sort((a, b) => a - b);
+    return { p95: ms[Math.ceil(0.95 * runs) - 1], max: ms[runs - 1], median: ms[Math.floor(runs / 2)] };
+  };
+  test("preset 1 (L plot, five designs): p95 < 150 ms", () => {
+    expect(pipeline(L_PLOT).length).toBe(5);
+    const t = time(L_PLOT, PERF ? 30 : 3);
+    console.info(`all designs, L plot: median ${t.median.toFixed(1)} ms, p95 ${t.p95.toFixed(1)} ms, max ${t.max.toFixed(1)} ms`);
+    if (PERF) expect(t.p95).toBeLessThan(150); else expect(Number.isFinite(t.p95)).toBe(true);
+  }, 60_000);
+  test("200-vertex plot: p95 < 300 ms", () => {
+    const ctx: Ctx = { ...L_PLOT, plot: CIRCLE200, roadEdge: 0, roadRowM: 20 };
+    const t = time(ctx, PERF ? 30 : 3);
+    console.info(`all designs, 200-vertex plot (${pipeline(ctx).length} designs): median ${t.median.toFixed(1)} ms, p95 ${t.p95.toFixed(1)} ms, max ${t.max.toFixed(1)} ms`);
+    if (PERF) expect(t.p95).toBeLessThan(300); else expect(Number.isFinite(t.p95)).toBe(true);
+  }, 60_000);
+});
