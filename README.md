@@ -1,22 +1,88 @@
-# Bangkok Plot Envelope
+<div align="center">
 
-Draw a plot in Bangkok (zone พ.3, 2556 city plan) and see the rules that apply to it with their sources, the 3D allowed building envelope among the real surrounding buildings, and concept designs with a checklist, updating live.
+# 🏗️ Bangkok Plot Envelope
 
-## Run
+**Draw a plot in Bangkok and see what the law lets you build on it: before you pay an architect.**
 
-```
+Every rule is cited to its article · the allowed 3D envelope sits among the real neighbouring buildings · up to five concept designs, each with a PASS / FAIL / FLAG checklist · all of it updates live.
+
+**[▶ Open the live tool](https://bangkok-plot-envelope-alpha.vercel.app)** · [Decisions](DECISIONS.md) · [Contract](CONTRACT.md)
+
+![Vite](https://img.shields.io/badge/Vite-TypeScript-1E293B) ![MapLibre](https://img.shields.io/badge/MapLibre-6.20-1E293B) ![three.js](https://img.shields.io/badge/three.js-0.187-1E293B) ![Clipper](https://img.shields.io/badge/geometry-Clipper-1E293B) ![Hosted](https://img.shields.io/badge/hosted-Vercel-1E293B)
+
+</div>
+
+<p align="center">
+  <img src="docs/screenshot-desktop.png" alt="Desktop: the L-shaped example plot on Sukhumvit Road, its allowed envelope in 3D, the Result card, the rules list and five concept designs" width="78%">
+  &nbsp;
+  <img src="docs/screenshot-phone.png" alt="Phone: the same plot with the answer in a bottom sheet" width="18%">
+</p>
+
+---
+
+## Contents
+
+- [Try it in 30 seconds](#try-it-in-30-seconds)
+- [What it does](#what-it-does)
+- [Run it locally](#run-it-locally)
+- [How it works](#how-it-works)
+- [Rules applied](#rules-applied)
+- [Concept designs](#concept-designs)
+- [Interface](#interface)
+- [Tests](#tests)
+- [Performance](#performance)
+- [Limits](#limits)
+
+## Try it in 30 seconds
+
+1. Open the [live tool](https://bangkok-plot-envelope-alpha.vercel.app) and click the **L-shaped, Sukhumvit** example.
+2. Read the Result card: how many floors and how much floor area, and whether every design passes.
+3. Switch **Condo → Office → Low-rise** and watch the rules, the envelope and the designs change.
+4. Pick a design card, then use **Floors − / +** to try fewer floors. Click **Print report** for a one-page client sheet.
+
+## What it does
+
+| | |
+|---|---|
+| 📍 **Site** | Zone (พ.3, 2556 city plan), frontage road and its right-of-way, distance to the BTS platform, all detected from the plot. |
+| 📜 **Rules** | Every rule that applies, with its value for this plot and its source: instrument, article and a link. |
+| 🧊 **Envelope** | The 3D space the law allows, drawn among ~18,000 real surrounding buildings. |
+| 🏢 **Designs** | Up to five concept designs (slab, tower, mid-rise below 23 m, under the EIA line, podium + tower), each with a sourced checklist and a GFA / FAR / open-space reconciliation, compared side by side. |
+| 🔀 **What-if** | Switch a rule off to see what it costs you; the view is labelled "not legal" while you do. |
+| 🔢 **Floors** | Set the number of floors of any design and see its area, units, parking and checks update. |
+| 🖨️ **Outputs** | A one-page A4 client report and a share link that reopens the same plot. |
+
+- **Print report:** one A4 page for a client (plot, zone, sourced rules, envelope, a summary of every design, full PASS/FAIL/FLAG checklists for at most two designs side by side: the first and the selected one, else the first two (D-B27), reconciliation; it says which checklists were left out).
+- **Yield assumptions:** editable efficiency and average unit size give sellable area and units per design, labelled as assumptions.
+- **Share links:** "Copy share link" gives a `#s=` link that reopens the same plot, road edge, width, type and plan; the address bar itself never shows coordinates, and the token hides the plot but does not encrypt it.
+
+## Run it locally
+
+```bash
 npm ci
-npm run dev
+npm run dev        # http://localhost:5173
 ```
 
-## Tests
+| Command | What it runs |
+|---|---|
+| `npm test` | unit and oracle tests (vitest) |
+| `npm run test:req` | the requirement tests in a browser (Playwright), JUnit in `test-results/` |
+| `npm run test:perf` | the recompute-time checks |
+| `npm run build` | the static site in `dist/` |
+
+## How it works
 
 ```
-npm test          # unit and oracle tests
-npm run test:req  # requirement tests, JUnit in test-results/
+plot ──► site lookup ──► rules ──► envelope ──► designs ──► checks ──► UI
+         zone, road,     sourced    Clipper      plate       PASS /     map, 3D,
+         station         values     offsets      search      FAIL /     cards,
+                                    per floor    + stack     FLAG       report
 ```
 
-`src/core/property.test.ts` runs 300 seeded random plots (rectangles, L, U, T, star shapes, 3-8 m slivers, 50-20,000 m²) per property through the whole core. It checks that every envelope floor lies inside the plot and the floors add up to the envelope GFA, that every design reconciles (GFA = sum of floors, FAR = GFA ÷ plot, open space = plot − footprint) and passes its own checklist, and that a wider road or a deeper plot never lowers the allowed GFA where the law guarantees that (DECISIONS D-25).
+- **`src/core/`**: pure TypeScript, no DOM. Zones and rules as data (`zones.ts`, `rules.ts`, `sources.ts`), the envelope (`envelope.ts`, `offset.ts`), the designs (`designs.ts`), the checklist (`checks.ts`) and the yield (`yield.ts`). The UI never recomputes a rule.
+- **`src/ui/`**: MapLibre map, three.js massing in a custom layer (`massing3d.ts`), the panels, the report and the share link.
+- **`public/data/`**: the dated data snapshot (zones, roads, platforms, buildings).
+- **Why these tools:** Clipper's integer geometry, because a floating-point library crashed on a 12-corner plot; three.js for the envelope, because stacked map extrusions gave stripes and could not draw sloped roofs. Every decision and its reason is in [DECISIONS.md](DECISIONS.md).
 
 ## Rules applied
 
@@ -55,11 +121,9 @@ Road width: a road right-of-way above 100 m (or not a number) gets an empty enve
 Input limits: a plot must have at least 3 distinct corners, must not cross itself, and must be at least 20 m² (`validatePlot`); anything else gets an empty envelope marked `input` and no design.
 No design floor plate is thinner than 3 m (2 × area ÷ perimeter, `MIN_PLATE_THICKNESS_M`), so a plot whose envelope is only a sliver gets no design.
 
-Every design carries a checklist with the same ids, each with the required value, the design's actual value, the source, and PASS, FAIL or FLAG. The generator never returns a design with a FAIL row: it drops the top floor until no check fails, and if nothing fits it shows "No design fits" with the binding rule. A design with FLAG rows is shown. A FLAG means "look at this, it is not a pass": the EIA report threshold is reached; a size clause is not modelled for this zone or plan (for example `condo-tier` under the draft plan); or a rule is switched off in the what-if view and the design meets only the relaxed value (the row states the legal value).
+## Concept designs
 
-In the app, each design carries a sourced checklist and a GFA / FAR / open-space reconciliation, and a side-by-side table compares them.
-
-Designs (DECISIONS D-14, D-B25). Up to five, each with a one-line note giving the threshold it stays under and what it gives up against the slab:
+Up to five, each with a one-line note giving the threshold it stays under and what it gives up against the slab:
 - **Full-plate slab**: the largest ground plate the open-space rules allow, stacked to the allowed floor area.
 - **Slender tower** (low-rise: **Compact block**): about half that plate, taller, more open ground.
 - **Mid-rise, below 23 m**: below 23 m and under 10,000 m², so MR33's high-rise rules (6 m all round, the 12 m frontage gate, FAR ≤ 10) do not apply; side setbacks follow MR55 ข้อ 50 (3 m). Shown when the slab or the tower is a high-rise. Drawn in 3D inside its own below-23 m envelope.
@@ -67,33 +131,20 @@ Designs (DECISIONS D-14, D-B25). Up to five, each with a one-line note giving th
 - **Podium + tower**: the slab's plate for up to 4 lower floors, the tower's plate above. Shown when it differs from both by ≥ 5% floor area or ≥ 2 floors.
 In code: `generateDesigns(ctx, env, { all: true })`; without the option the core returns the slab and the tower only, exactly as before (the reason is in D-B25).
 
-Not modelled:
+Every design carries a checklist with the same ids, each with the required value, the design's actual value, the source, and PASS, FAIL or FLAG. The generator never returns a design with a FAIL row: it drops the top floor until no check fails, and if nothing fits it shows "No design fits" with the binding rule. A design with FLAG rows is shown. A FLAG means "look at this, it is not a pass": the EIA report threshold is reached; a size clause is not modelled for this zone or plan (for example `condo-tier` under the draft plan); or a rule is switched off in the what-if view and the design meets only the relaxed value (the row states the legal value).
+
+**Not modelled:**
 - summed parking for buildings that mix uses;
 - the EIA's "usable area" (GFA is used, which is larger, so the flag errs early);
 - the office tier's operating area (GFA is used, which is stricter);
 - condo and office size clauses in zones other than 2556 พ.2/พ.3 (the checklist flags them for a manual look);
 - a blank wall on the boundary (0 m with the neighbour's consent; blank walls at 1 m / 2 m are modelled, see Limits).
 
-## Decisions
-
-See DECISIONS.md.
-
-- Print report: one A4 page for a client (plot, zone, sourced rules, envelope, a summary of every design, full PASS/FAIL/FLAG checklists for at most two designs side by side: the first and the selected one, else the first two (D-B27), reconciliation; it says which checklists were left out).
-- Yield assumptions: editable efficiency and average unit size give sellable area and units per design, labelled as assumptions.
-
-## Share links
-
-"Copy share link" gives a `#s=` link that reopens the same plot, road edge, width, type and plan; the address bar itself never shows coordinates, and the token hides the plot but does not encrypt it.
-
-## Rule toggles
+### Rule toggles
 
 Each envelope rule that can be switched off (high-rise 6 m strip, height plane, road setback, and the low-rise height cap for low-rise) has an "Apply" checkbox in the rules list. This is a what-if view: the row leads with the change in allowed floor area, then the change in the geometric envelope, and the envelope is labelled "not legal" while any rule is off; the Result card then leads with an amber "What-if view: … switched off. Not a legal envelope." (D-B27). Switching a rule off can also lower the allowed floor area: on a narrow road the road setback is less than the 3 m side setback that replaces it.
 
-## Performance
-
-Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit({ pitch: 60 })` (D-27). On preset 1 (the L plot, envelope and first design, zoom 18, pitch 60, 1440×900, pixel ratio 1) in headless Chromium with SwiftShader software GL the median of three runs is p50 33 ms, p95 50 ms, max 67 ms on a quiet laptop, and p50 50 ms, p95 83 ms, max 150 ms while other test runs load it. Both are over the 33 ms target. SwiftShader is software rendering, so these numbers are an upper bound for a real GPU. A headed browser on a real GPU has not been measured yet, so no number for it is claimed here. The profile puts the cost in the software rasteriser, not in our code: about 5 ms of main-thread work per frame, 0.2 ms of it the three.js pass, and nothing repaints while the scene is still. Below zoom 14 the ~18,000 context buildings are not drawn, since they are 1 to 2 px wide there.
-
-## UI
+## Interface
 
 - **Drawing aids.** While drawing, a live ruler shows the edge length at the pointer; Backspace or Ctrl/Cmd+Z undoes a corner, and after closing Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z undo and redo corner drags (Undo button beside Draw plot).
 
@@ -105,6 +156,22 @@ Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit
 - **Phones (under 900 px, D-B23).** One-row top bar (Draw/Redraw, Undo, and a ⋯ menu with Measure, Print report and Share), the example plots as one scrolling row, and the map on the rest of the screen. Everything else is a bottom sheet: collapsed it shows the answer, the verdict, the three figures and the building type; drag or tap its handle for half or full height, where the inputs, rules, designs and comparison scroll with a jump bar. Drawing, corner drags (one finger on a corner, D-B27) and Measure work with the sheet collapsed; tapping a check shows its values right under it.
 
 The Result card only restates the core's result for the current plot; jargon has hover glosses (D-B20).
+
+## Tests
+
+Three layers, and the first two are locked: the builders that wrote the app could not edit them.
+
+| Layer | Where | What |
+|---|---|---|
+| Requirement tests | `tests/req/` | 33 browser tests written from the brief before any code, run in Chrome at 1280×720 (`playwright.req.config.ts`) |
+| Oracle tests | `tests/oracle/`, `tests/fixtures/` | the core's numbers against answers worked out independently by hand |
+| Unit tests | `src/**/*.test.ts` | the core and the UI logic, next to the code |
+
+`src/core/property.test.ts` runs 300 seeded random plots (rectangles, L, U, T, star shapes, 3-8 m slivers, 50-20,000 m²) per property through the whole core. It checks that every envelope floor lies inside the plot and the floors add up to the envelope GFA, that every design reconciles (GFA = sum of floors, FAR = GFA ÷ plot, open space = plot − footprint) and passes its own checklist, and that a wider road or a deeper plot never lowers the allowed GFA where the law guarantees that (DECISIONS D-25).
+
+## Performance
+
+Frame time while orbiting the 3D scene is measured by `window.__app.measureOrbit({ pitch: 60 })` (D-27). On preset 1 (the L plot, envelope and first design, zoom 18, pitch 60, 1440×900, pixel ratio 1) in headless Chromium with SwiftShader software GL the median of three runs is p50 33 ms, p95 50 ms, max 67 ms on a quiet laptop, and p50 50 ms, p95 83 ms, max 150 ms while other test runs load it. Both are over the 33 ms target. SwiftShader is software rendering, so these numbers are an upper bound for a real GPU. A headed browser on a real GPU has not been measured yet, so no number for it is claimed here. The profile puts the cost in the software rasteriser, not in our code: about 5 ms of main-thread work per frame, 0.2 ms of it the three.js pass, and nothing repaints while the scene is still. Below zoom 14 the ~18,000 context buildings are not drawn, since they are 1 to 2 px wide there.
 
 ## Limits
 
@@ -119,4 +186,3 @@ The Result card only restates the core's result for the current plot; jargon has
 - **Blank side walls.** You can mark a neighbour edge as a blank wall (no windows, doors or vents). That edge then needs 1 m up to 15 m tall and 2 m below 23 m (BKK ข้อ 55, stricter than MR55 ข้อ 50 ¶2's 0.5 m), instead of 2 m / 3 m; a high-rise keeps 6 m on every side. This lets a narrow shophouse plot (about 4–8 m wide) get a design. Not modelled: a wall on the boundary (0 m, with the neighbour's written consent, MR55 ข้อ 50 ¶2), BKK ข้อ 56's smaller distances for houses ≤ 300 m², and BKK ข้อ 54's per-storey opening rule. Every edge you do not tick is assumed to have openings.
 - **Rules not modelled:** summed parking for mixed uses; the EIA's "usable area" (GFA is used, so the flag comes early); the office tier's operating area (GFA is used, which is stricter); size clauses in zones other than 2556 พ.2/พ.3; fire-code, structural, airport-height and heritage controls; land-use permissions beyond the three building types.
 - **Concept designs are massing studies.** Five simple strategies (full-plate slab, a smaller plate, a mid-rise below 23 m, a building under the EIA line, a podium with a tower), whole floors only, a fixed floor-to-floor height, and yield assumptions (default 70% sellable, 35 m² average unit) that you can edit in the panel; every yield figure is labelled as an assumption. They are not architectural designs or a permit check.
-
