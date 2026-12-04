@@ -91,7 +91,8 @@ export class DesignsPanel {
   /** One-line pass summary for the collapsed dock header. */
   summary = "";
 
-  constructor(onSelect: (d: Design | null) => void, private onPick: () => void = () => {}) {
+  constructor(onSelect: (d: Design | null) => void, private onPick: () => void = () => {},
+    private onFloors: (id: string, n: number | null) => void = () => {}) {
     this.onSelect = onSelect;
     this.el = h("div", { class: "designs" });
   }
@@ -152,7 +153,7 @@ export class DesignsPanel {
     const toggle = () => note.classList.toggle("open");
     note.addEventListener("click", toggle);
     note.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
-    const lists = h("div", { class: "dcol on dlists" }, note);
+    const lists = h("div", { class: "dcol on dlists" }, note, this.floorStepper(sel));
     for (const d of v.designs) {
       const list = this.checklist(d, v.checks[d.id] ?? []);
       if (d.id !== sel.id) list.hidden = true;
@@ -183,6 +184,31 @@ export class DesignsPanel {
       if (x < cards.scrollLeft || x + t.offsetWidth > cards.scrollLeft + cards.clientWidth) cards.scrollLeft = x - 8;
       hint();
     });
+  }
+
+  /**
+   * D-B28: the user's floor cap for the selected design: − / + between 1 and the floors the design has without a cap
+   * (the most the rules allow for this design). The core recomputes the design and its checklist; nothing here.
+   */
+  private floorStepper(d: Design): HTMLElement {
+    const full = d.cappedFrom ?? d.floors.length;
+    const n = d.floors.length;
+    const set = (k: number) => this.onFloors(d.id, k >= full ? null : k);
+    const minus = h("button", { type: "button", class: "fstep", "data-testid": `floors-minus-${d.id}`, "aria-label": `One floor fewer for ${d.name}` }, "−");
+    const plus = h("button", { type: "button", class: "fstep", "data-testid": `floors-plus-${d.id}`, "aria-label": `One floor more for ${d.name}` }, "+");
+    (minus as HTMLButtonElement).disabled = n <= 1;
+    (plus as HTMLButtonElement).disabled = n >= full;
+    minus.addEventListener("click", () => set(n - 1));
+    plus.addEventListener("click", () => set(n + 1));
+    const kids: (Node | string)[] = [h("span", { class: "flabel" }, "Floors"), minus,
+      h("output", { class: "fval", "data-testid": `floors-value-${d.id}`, "aria-live": "polite" }, String(n)), plus,
+      h("span", { class: "muted fmax" }, d.cappedFrom ? `of ${full} allowed for this design` : "the most this design allows")];
+    if (d.cappedFrom) {
+      const reset = h("button", { type: "button", class: "linkish", "data-testid": `floors-reset-${d.id}` }, "Reset");
+      reset.addEventListener("click", () => this.onFloors(d.id, null));
+      kids.push(reset);
+    }
+    return h("div", { class: "floor-step", "data-testid": `floors-${d.id}`, role: "group", "aria-label": `Floors for ${d.name}` }, ...kids);
   }
 
   private checklist(d: Design, checks: Check[]): HTMLElement {

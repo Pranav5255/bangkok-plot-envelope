@@ -306,3 +306,29 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
     };
   }
 }
+
+/**
+ * D-B28: the user's floor cap. The same design with only its first `n` floors (1 ≤ n < floors), the totals
+ * recomputed exactly as the design's own (GFA = sum of floors, height = top floor, the same yield and parking).
+ * The id stays the same; `cappedFrom` keeps the floor count before the cap. Fewer floors never adds area, height or
+ * units, so a design that passed its checks still passes; the caller re-runs checkDesign anyway.
+ * n outside 1..floors-1 (or not an integer) returns the design unchanged.
+ */
+export function capFloors(ctx: SiteContext, d: Design, n: number): Design {
+  const full = d.cappedFrom ?? d.floors.length;
+  if (!Number.isInteger(n) || n < 1 || n >= d.floors.length) return d;
+  const floors = d.floors.slice(0, n);
+  const gfa = floors.reduce((s, f) => s + f.area, 0);
+  const top = floors[floors.length - 1];
+  const heightM = top.z + top.h;
+  const yieldA = assumptionsOf(ctx);
+  const y = designYield(gfa, yieldA);
+  const units = ctx.type === "office" ? 0 : y.units;
+  return {
+    ...d, floors, gfa, heightM, units, nsaM2: y.nsaM2,
+    parking: parkingRequired(ctx.type, gfa, heightM, units, yieldA.avgUnitM2),
+    cappedFrom: full,
+    note: `You capped it at ${n} of ${full} floors: ${Math.round(gfa).toLocaleString("en-US")} m², ${Math.round(heightM * 10) / 10} m tall.`
+      + (d.note ? ` Without the cap: ${d.note}` : ""),
+  };
+}

@@ -112,6 +112,8 @@ export interface Design {
   // D-B25: set only when the design was cut from computeEnvelope(ctx, { belowHighRise: true }) (held under 10,000 m²)
   // instead of the envelope passed to generateDesigns: the mid-rise, and the under-EIA design when that plate held more.
   fromEnvelope?: "below-high-rise";
+  // D-B28: set only when the user capped the design's floors (capFloors): the floor count the design had before.
+  cappedFrom?: number;
 }
 
 export interface Check {
