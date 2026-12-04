@@ -621,6 +621,7 @@ export function boot() {
   function reveal(ring: LngLatRing) {
     let w = Infinity, so = Infinity, e = -Infinity, n = -Infinity;
     for (const [x, y] of ring) { w = Math.min(w, x); e = Math.max(e, x); so = Math.min(so, y); n = Math.max(n, y); }
+    card.hidden = false; // D-B26: a plot is coming, so the card will show; frame the plot around it, not under it
     map.fitBounds([[w, so], [e, n]], { padding: revealPadding(), maxZoom: 18, duration: 0 });
   }
 
