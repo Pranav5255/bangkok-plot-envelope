@@ -10,7 +10,8 @@
 //         held under 10,000 m², so none of MR33's high-rise / extra-large rules applies (ข้อ 1, 2, 4, 5). Offered when
 //         the slab or the tower is a high-rise.
 //   no-eia  "Under the EIA line" (residential only): fewer than 80 units and under 4,000 m² (EIA ลำดับ 31), with the
-//         units from the CURRENT yield assumptions. Offered when another design needs an EIA.
+//         units from the CURRENT yield assumptions. Offered when another design needs an EIA and it holds more floor
+//         area than any design already under the line.
 // These three, and every design's `note`, come only with `{ all: true }` (GenerateOptions below).
 //   podium  "Podium + tower": the slab's plate for the lowest floors (at most 4, and only while the height plane has
 //         not cut into that plate), the tower's plate above.
@@ -122,9 +123,9 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
   /** One envelope with its floors as Clipper paths and its open-space plate search. */
   interface Stack {
     env: Envelope; paths: Paths[]; plateAt: (t: number) => MultiRing; hi: number;
-    slabT: number; slabPlate: MultiRing; slabA: number;
+    slabT: number; slabPlate: MultiRing; slabA: number; below: boolean;
   }
-  const stackOf = (e: Envelope): Stack | null => {
+  const stackOf = (e: Envelope, below = false): Stack | null => {
     const paths: Paths[] = e.floors.map((f) => multiPaths(f.polygon));
     // 1. Slab plate: inset the level-1 envelope until the open space meets both minimums. The OSR minimum is taken at
     //    the envelope's allowed GFA, which no design exceeds, so it holds for every design built on this plate.
@@ -145,7 +146,7 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
     const slabT = multiArea(plateAt(openT)) <= gfaCap ? openT : searchInset(openT, hi, (t) => multiArea(plateAt(t)) <= gfaCap);
     if (slabT === null) return null;
     const slabPlate = plateAt(slabT);
-    return { env: e, paths, plateAt, hi, slabT, slabPlate, slabA: multiArea(slabPlate) };
+    return { env: e, paths, plateAt, hi, slabT, slabPlate, slabA: multiArea(slabPlate), below };
   };
   /** The plate inset further until its area is at most `target` m² (the slab plate itself if it already is). */
   const plateUnder = (st: Stack, target: number): MultiRing => {
@@ -174,7 +175,7 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
     const midEnv = computeEnvelope(ctx, { belowHighRise: true });
     if (midEnv.floors.length && midEnv.maxHeightM < HIGH_RISE_M) {
       // With `highrise-setback` switched off the mid envelope has no 9,999 m² cap of its own; the design keeps it.
-      mid = stackOf({ ...midEnv, maxGfaM2: Math.min(midEnv.maxGfaM2, BELOW_EXTRA_LARGE_M2) });
+      mid = stackOf({ ...midEnv, maxGfaM2: Math.min(midEnv.maxGfaM2, BELOW_EXTRA_LARGE_M2) }, true);
     }
     if (mid) {
       // The open-space plate, or (when the cap stops the stack early) a plate that fills every floor below 23 m.
@@ -200,17 +201,21 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
         if (d && (!best || d.gfa > best.gfa + 1e-6)) best = d;
       }
     }
-    keep(best);
+    // Only worth showing if it holds more than every design that is already under the line.
+    const under = out.filter((d) => !needsEia(d)).reduce((m, d) => Math.max(m, d.gfa), 0);
+    keep(best && best.gfa > under * (1 + SAME_SHARE) ? best : null);
   }
 
   // 5. Podium + tower (D-B25): the slab plate for the floors where the envelope still holds all of it (at most 4),
   //    the tower plate above.
   if (slab && tower) {
     const slabPaths = multiPaths(usable(main.slabPlate));
+    // The plate as cut by floor 1 (the plate search works on a 0.05 m-simplified outline, so it can poke out by a hair).
+    const ground = multiArea(toMultiRing(intersect(slabPaths, main.paths[0])));
     let k = 0;
     while (k < Math.min(PODIUM_MAX_FLOORS, main.env.floors.length)
-      && multiArea(toMultiRing(intersect(slabPaths, main.paths[k]))) >= main.slabA * (1 - 1e-6)) k++;
-    const d = k > 0 ? build("podium", "Podium + tower", main, [main.slabPlate, towerPlate], false, k) : null;
+      && multiArea(toMultiRing(intersect(slabPaths, main.paths[k]))) >= ground * (1 - 1e-6)) k++;
+    const d = k > 0 ? build("podium", towerName === "Compact block" ? "Podium + block" : "Podium + tower", main, [main.slabPlate, towerPlate], false, k) : null;
     const differs = (o: Design) => d !== null
       && (Math.abs(d.gfa - o.gfa) >= PODIUM_MIN_GFA_SHARE * Math.max(d.gfa, o.gfa) || Math.abs(d.floors.length - o.floors.length) >= PODIUM_MIN_FLOORS);
     if (d && differs(slab) && differs(tower)) keep(d);
@@ -278,6 +283,7 @@ export function generateDesigns(ctx: SiteContext, env: Envelope, opts: GenerateO
     // Guard: every check except the EIA flag must pass; drop the top floor until it does.
     while (floors.length) {
       const d = finish(id, name, floors);
+      if (st.below) d.fromEnvelope = "below-high-rise";
       const checks = checkDesign(ctx, d);
       // An empty checklist means the inputs could not be checked: never treat that as a pass.
       if (checks.length > 0 && checks.every((c) => (c.id === "eia" ? !underEia || c.pass === true : c.pass !== false))) return d;
