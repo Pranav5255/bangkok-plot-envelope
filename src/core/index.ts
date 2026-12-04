@@ -19,11 +19,12 @@ export {
 export type { BuildingSize, TierStatus } from "./rules";
 export { setbackFootprint } from "./offset";
 export { blankEdges, computeEnvelope, TOGGLEABLE_RULES } from "./envelope";
-export type { ToggleableRule } from "./envelope";
+export type { EnvelopeOptions, ToggleableRule } from "./envelope";
 
 export { applicableRules, listRules, ruleOffEffects } from "./rulelist";
 export type { RuleOffEffects } from "./rulelist";
-export { generateDesigns, MIN_PLATE_THICKNESS_M } from "./designs";
-export { checkDesign, parkingRequired } from "./checks";
+export { generateDesigns, isHighRiseDesign, MIN_PLATE_THICKNESS_M } from "./designs";
+export type { GenerateOptions } from "./designs";
+export { checkDesign, EIA_AREA_M2, EIA_UNITS, parkingRequired } from "./checks";
 export { assumptionsOf, DEFAULT_ASSUMPTIONS, designYield } from "./yield";
 export type { YieldAssumptions } from "./yield";

@@ -106,6 +106,9 @@ export interface Design {
   parking: number;
   permeableM2: number;
   floorToFloorM: number;
+  // D-B25: one or two plain sentences: the threshold the design stays under and what it trades, numbers from the
+  // designs themselves (e.g. "Stays below 23 m ... Gives up 2,800 m² against the slab.").
+  note?: string;
 }
 
 export interface Check {

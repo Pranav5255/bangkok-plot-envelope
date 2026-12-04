@@ -348,7 +348,7 @@ export function boot() {
   /** Designs and their checklists for a valid envelope. Failures are shown, never swallowed. */
   function computeDesigns(ctx: SiteContext, env: Envelope) {
     try {
-      const designs = generateDesigns(ctx, env);
+      const designs = generateDesigns(ctx, env, { all: true }); // D-B25: all five designs, with notes
       const checks: Record<string, Check[]> = {};
       for (const d of designs) checks[d.id] = checkDesign(ctx, d);
       s.designs = designs;
