@@ -282,6 +282,7 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 
 /* Floating result card (D-B13, D-B20, D-B22): top-left of the map; minimises to its sentence. */
 /* D-B23: the card is a grid item of the shell, absolutely placed in the map's cell (top-left), <= 340 px wide. */
+.hl-card[hidden] { display: none !important; }
 .hl-card {
   grid-area: map; position: absolute; top: 10px; left: 10px; z-index: 3; width: min(340px, calc(100% - 70px)); max-height: calc(100% - 50px); overflow: auto;
   background: rgba(255,255,255,.97); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.18); padding: 6px 8px 8px 12px;

@@ -202,6 +202,8 @@ export class Panel {
   /** The legend block; the app puts the assumptions block before it. */
   readonly legendEl: HTMLElement;
 
+  private hlCard!: HTMLElement;
+
   constructor(slots: PanelSlots, handlers: PanelHandlers, presets: Preset[]) {
     this.rulesSec = new RulesSection(handlers.onRuleToggle, handlers.onRuleHover);
     this.onBlankWall = handlers.onBlankWall;
@@ -403,6 +405,8 @@ export class Panel {
     hlToggle.addEventListener("click", () => paintHl(slots.card.classList.contains("min")));
     paintHl(true);
     slots.card.append(h("div", { class: "hl-head" }, h("h2", {}, "Result"), this.hlZone, hlToggle), this.typeSeg.el, this.headline);
+    this.hlCard = slots.card;
+    slots.card.hidden = true; // D-B26: no card until there is a plot to report on
 
     this.legendEl = h("section", { class: "card legend" }, h("h2", {}, "Surrounding buildings and data"),
       h("ul", { class: "swatches" },
@@ -515,6 +519,9 @@ export class Panel {
       envelope: one ? v.envelope : null, designs: v.designs ?? [], checks: v.checks ?? {}, designsNote: v.designsNote ?? null, reason,
       roadEstimated: v.road?.guess?.kind === "class_default" && !v.road.pending, type: v.type,
     });
+    // D-B26: the card takes map space, so it only shows once a plot exists (drawn or an example); a plot that gets no
+    // envelope still shows the card, because it carries the reason.
+    this.hlCard.hidden = r.kind === "empty";
     this.headline.replaceChildren();
     this.hlZone.textContent = r.kind === "ready" ? r.zoneLine : "";
     if (r.kind !== "ready") { this.headline.append(h("p", { class: `hl-sentence${r.kind === "empty" ? " muted" : ""}` }, r.text)); return; }
