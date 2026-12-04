@@ -468,3 +468,13 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
   .measure-box, .draw-hint { bottom: calc(var(--sheet-h) + 30px); }
   .draw-hint { left: 8px; right: 8px; transform: none; max-width: none; }
 }
+
+/* D-B28: floor cap stepper on the selected design */
+.floor-step { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: 13px; flex-wrap: wrap; }
+.floor-step .flabel { font-weight: 600; }
+.floor-step .fstep { width: 28px; height: 28px; border: 1px solid #c8ccd2; border-radius: 6px; background: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+.floor-step .fstep:disabled { opacity: .4; cursor: default; }
+.floor-step .fval { min-width: 2ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.floor-step .linkish { border: 0; background: none; color: #1a5fb4; text-decoration: underline; cursor: pointer; padding: 0 2px; font-size: 13px; }
+@media print { .floor-step { display: none !important; } }
+@media (max-width: 899px) { .floor-step .fstep { width: 40px; height: 40px; font-size: 20px; } }

@@ -1,6 +1,6 @@
 // App state, recompute() and the window.__app test/automation hook (CONTRACT.md).
 import {
-  listRules, ruleOffEffects, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
+  listRules, ruleOffEffects, checkDesign, DEFAULT_ASSUMPTIONS, cleanRing, computeEnvelope, TOGGLEABLE_RULES, distanceToNearestM, generateDesigns, capFloors, segmentsIntersect, signedArea, toLngLat, toLocal, validatePlot,
   type BuildingType, type Check, type Design, type Envelope, type LinkStatus, type Plan, type Ring, type Rule, type SiteContext,
 } from "../core";
 import { MercatorCoordinate } from "maplibre-gl";
@@ -73,6 +73,8 @@ interface State {
   belowEnvelope: Envelope | null;
   /** D-B25: the design last drawn in 3D, so the envelope drawn with it is the one it was cut from. */
   shownDesign: Design | null;
+  /** D-B28: the user's floor cap per design id (fewer floors than the design has); cleared for a new plot. */
+  floorCaps: Record<string, number>;
   origin: LngLat | null;
   tilt: "jump" | "ease" | null; // tilt once after the first envelope of a newly set plot
   // Surrounding buildings and URL state (B03)
@@ -145,7 +147,7 @@ export function boot() {
     lastUpdateMs: 0, dataError: null, mapNote: null, drawing: false, canUndo: false,
     roads: null, platforms: null, roadEdge: null, edgeUserPicked: false, pickedEdge: null, detectedEdge: null, road: null,
     rowOverrideM: null, blankEdges: [], rowSource: null, roadNote: null, station: null, rules: [], effectsPending: false, rulesNote: null, disabledRules: [], highlightRule: null, envelope: null, envelopeNote: null,
-    designs: [], checks: {}, designsNote: null, belowEnvelope: null, shownDesign: null, origin: null,
+    designs: [], checks: {}, designsNote: null, belowEnvelope: null, shownDesign: null, origin: null, floorCaps: {},
     assumptions: { efficiencyPct: Math.round(DEFAULT_ASSUMPTIONS.efficiency * 100 * 100) / 100, avgUnitM2: DEFAULT_ASSUMPTIONS.avgUnitM2 },
     tilt: null, buildings: null, buildingsFailed: false, hiddenIds: [], dragging: false,
   };
@@ -202,7 +204,14 @@ export function boot() {
     },
   });
   // D-B27: picking a design card frames its height (onPick fires on a card click only, not on every render).
-  const designsPanel = new DesignsPanel((d) => drawDesign(d), () => frameView());
+  const designsPanel = new DesignsPanel((d) => drawDesign(d), () => frameView(), (id, n) => setFloorCap(id, n));
+  /** D-B28: caps design `id` at `n` floors (null or the full count: no cap) and recomputes live. */
+  function setFloorCap(id: string, n: number | null) {
+    const caps = { ...s.floorCaps };
+    if (n == null || !Number.isInteger(n) || n < 1) delete caps[id]; else caps[id] = n;
+    s.floorCaps = caps;
+    recompute();
+  }
   const designsView = () => {
     let emptyReason: string | null = null;
     if (s.envelope && !s.designsNote && s.designs.length === 0) {
@@ -368,7 +377,8 @@ export function boot() {
   /** Designs and their checklists for a valid envelope. Failures are shown, never swallowed. */
   function computeDesigns(ctx: SiteContext, env: Envelope) {
     try {
-      const designs = generateDesigns(ctx, env, { all: true }); // D-B25: all five designs, with notes
+      // D-B25: all five designs, with notes. D-B28: then the user's floor cap, if any (checked again below).
+      const designs = generateDesigns(ctx, env, { all: true }).map((d) => (s.floorCaps[d.id] ? capFloors(ctx, d, s.floorCaps[d.id]) : d));
       const checks: Record<string, Check[]> = {};
       for (const d of designs) checks[d.id] = checkDesign(ctx, d);
       s.belowEnvelope = designs.some((d) => d.fromEnvelope === "below-high-rise") ? computeEnvelope(ctx, { belowHighRise: true }) : null;
@@ -489,6 +499,7 @@ export function boot() {
     }
     if (fresh || countChanged) s.rowOverrideM = null;
     if (fresh || countChanged) s.blankEdges = []; // blank walls belong to the edges they were ticked for (D-A10)
+    if (fresh || countChanged) s.floorCaps = {}; // D-B28: a floor cap belongs to the plot it was set on
     if (!ring || ring.length === 0) s.disabledRules = []; // cleared plot: back to the legal envelope
     s.plot = ring;
   }
@@ -771,6 +782,7 @@ export function boot() {
       hiddenBuildingIds: [...s.hiddenIds], // existing buildings on the plot, hidden from the 3D view (D-23)
     }),
     setPlot: (ring: LngLat[]) => loadPlot(ring),
+    setFloorCap: (id: string, n: number | null) => setFloorCap(id, n), // D-B28
     setRuleEnabled,
     setBlankWall, // D-A10: optional automation hook, same path as the panel checkboxes
     getView: () => {

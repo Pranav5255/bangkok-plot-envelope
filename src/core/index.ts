@@ -23,7 +23,7 @@ export type { EnvelopeOptions, ToggleableRule } from "./envelope";
 
 export { applicableRules, listRules, ruleOffEffects } from "./rulelist";
 export type { RuleOffEffects } from "./rulelist";
-export { generateDesigns, isHighRiseDesign, MIN_PLATE_THICKNESS_M } from "./designs";
+export { capFloors, generateDesigns, isHighRiseDesign, MIN_PLATE_THICKNESS_M } from "./designs";
 export type { GenerateOptions } from "./designs";
 export { checkDesign, EIA_AREA_M2, EIA_UNITS, parkingRequired } from "./checks";
 export { assumptionsOf, DEFAULT_ASSUMPTIONS, designYield } from "./yield";
