@@ -91,8 +91,34 @@ export function verdictText(i: HeadlineInput): string {
     for (const d of i.designs) for (const c of cs(i, d)) if (c.pass === false) count.set(c.label, (count.get(c.label) ?? 0) + 1);
     const main = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     head = `No design passes${main ? `: ${main}` : ""}.`;
-  } else if (pass === n) head = n === 1 ? "The design passes." : n === 2 ? "Both designs pass." : `All ${n} designs pass.`;
-  else head = `${pass} of ${n} design${n === 1 ? "" : "s"} ${pass === 1 ? "passes" : "pass"}.`;
+  } else if (pass === n && n <= 2) head = n === 1 ? "The design passes." : "Both designs pass.";
+  // D-B25: with more than two designs the count is spelled out ("4 of 4 designs pass.").
+  else head = `${pass} of ${n} design${n === 1 ? "" : "s"} ${pass === 1 && n > 1 ? "passes" : "pass"}.`;
+  const reg = regulationText(i);
+  if (reg) head = `${head} ${reg}`;
   if (flags.length === 0) return head;
   return flags.length === 1 ? `${head} 1 item to check: ${flags[0]}` : `${head} ${flags.length} items to check: ${flags.join("; ")}`;
+}
+
+/**
+ * D-B25: one sentence on the designs that are a regulatory choice, when they exist and pass: "A mid-rise below 23 m
+ * avoids the high-rise rules (−2,800 m²)." / "A 79-unit design avoids the EIA (−8,100 m²)." The floor area given up is
+ * against the slab, rounded as in the sentence (roundArea). Empty when neither design is there.
+ */
+export function regulationText(i: HeadlineInput): string {
+  const slab = i.designs.find((d) => d.id === "slab");
+  const ok = (d: Design) => cs(i, d).length > 0 && cs(i, d).every((c) => c.pass !== false);
+  const cost = (d: Design) => {
+    if (!slab || typeof slab.gfa !== "number" || typeof d.gfa !== "number") return "";
+    const diff = roundArea(Math.abs(slab.gfa - d.gfa));
+    return diff === 0 ? "" : ` (${slab.gfa > d.gfa ? "−" : "+"}${fmt0.format(diff)} m²)`;
+  };
+  const parts: string[] = [];
+  const mid = i.designs.find((d) => d.id === "midrise");
+  if (mid && ok(mid)) parts.push(`a mid-rise below 23 m avoids the high-rise rules${cost(mid)}`);
+  const eia = i.designs.find((d) => d.id === "no-eia");
+  if (eia && ok(eia)) parts.push(`${eia.units > 0 ? `a ${fmt0.format(eia.units)}-unit design` : "a design under the EIA line"} avoids the EIA report${cost(eia)}`);
+  if (!parts.length) return "";
+  const text = parts.join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }

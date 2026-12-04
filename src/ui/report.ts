@@ -3,6 +3,7 @@
 import { plotArea, zoneRules, type Check, type Design, type Envelope, type Plan, type Rule } from "../core";
 import { areaText } from "./panel";
 import { valueText } from "./rules";
+import { shortLabel } from "./designs";
 
 export interface ReportView {
   plot: [number, number][] | null; // local metres (ctx.plot)
@@ -20,8 +21,18 @@ export interface ReportView {
   designs: Design[];
   checks: Record<string, Check[]>;
   assumptions: { efficiencyPct: number; avgUnitM2: number };
+  /** D-B25: the design shown in 3D; its full checklist is printed too when it is not one of the first two. */
+  selectedId?: string | null;
 }
 
+/** D-B25: full checklists for the first two designs and the selected one (at most three), in this order. */
+export function fullChecklistIds(designs: { id: string }[], selectedId: string | null | undefined): string[] {
+  const ids = designs.slice(0, 2).map((d) => d.id);
+  if (selectedId && !ids.includes(selectedId) && designs.some((d) => d.id === selectedId)) ids.push(selectedId);
+  return ids;
+}
+
+const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const fmt1 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const fmt2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const CREDIT = "Data: BMA zoning B.E. 2556, BMA road registry, OSM/Overture/© Google Open Buildings 2.5D.";
@@ -35,6 +46,21 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 const val = (v: unknown): string =>
   typeof v === "number" ? (Number.isFinite(v) ? fmt2.format(v).replace(/\.00$/, "") : v > 0 ? "no limit" : "—") : v == null ? "—" : String(v);
 const MARK: Record<string, string> = { true: "PASS", false: "FAIL", flag: "FLAG" };
+
+/** D-B25: what each design stands for, in a few words for the print table (the full note is in the app). */
+const ROLE: Record<string, string> = {
+  slab: "Largest plate the open space allows",
+  tower: "Half the plate: taller, more open ground",
+  midrise: "Below 23 m, under 10,000 m²: no MR33 high-rise rules",
+  "no-eia": "< 80 units, < 4,000 m²: no EIA (at the yield assumptions)",
+  podium: "Slab plate below, tower plate above",
+};
+function tradeOff(d: Design, slab: Design | undefined): string {
+  const role = ROLE[d.id] ?? "";
+  if (!slab || d === slab) return role;
+  const diff = Math.round((d.gfa - slab.gfa) / 10) * 10;
+  return diff === 0 ? role : `${role}; ${diff > 0 ? "+" : "−"}${fmt0.format(Math.abs(diff))} m² vs slab`;
+}
 
 export class Report {
   readonly el: HTMLElement;
@@ -76,16 +102,40 @@ export class Report {
     }
     root.append(rules);
 
-    const designs = h("div", { class: "rcols" });
-    for (const d of v.designs.slice(0, 2)) {
+    // D-B25: every design in one compact table; full checklists for the first two and the selected design.
+    const full = fullChecklistIds(v.designs, v.selectedId);
+    if (v.designs.length > 2) {
+      const passOf = (d: Design) => {
+        const cs = v.checks[d.id] ?? [];
+        const flags = cs.filter((c) => c.pass === "flag").length, fails = cs.filter((c) => c.pass === false).length;
+        return `${cs.filter((c) => c.pass === true).length}/${cs.length}${flags ? ` · ${flags} flag${flags > 1 ? "s" : ""}` : ""}${fails ? ` · ${fails} fail` : ""}`;
+      };
+      const eiaOf = (d: Design) => MARK[String((v.checks[d.id] ?? []).find((c) => c.id === "eia")?.pass)] ?? "—";
+      const head = h("tr", {}, ...["Design", "GFA m²", "Height m", "Floors", "Units", "EIA", "Checks pass", "Trade-off"].map((t) => h("th", {}, t)));
+      const rows = v.designs.map((d) => h("tr", { "data-testid": `report-summary-${d.id}` },
+        h("td", {}, d.name), h("td", {}, fmt0.format(d.gfa)), h("td", {}, fmt1.format(d.heightM)), h("td", {}, String(d.floors.length)),
+        h("td", {}, d.units > 0 ? fmt0.format(d.units) : "—"), h("td", {}, eiaOf(d)), h("td", {}, passOf(d)),
+        h("td", { class: "rnote" }, tradeOff(d, v.designs.find((x) => x.id === "slab")))));
+      const left = v.designs.filter((d) => !full.includes(d.id)).map((d) => d.name);
+      root.append(h("div", { class: "rblock", "data-testid": "report-designs" }, h("h2", {}, `Concept designs (${v.designs.length})`),
+        h("table", { class: "rtable" }, h("thead", {}, head), h("tbody", {}, ...rows)),
+        left.length ? h("p", { class: "rleft" }, `Full checklists below for ${full.map((id) => v.designs.find((d) => d.id === id)!.name).join(", ")}. `
+          + `Left out to keep one page: the checklists of ${left.join(", ")} (their pass counts are above; pick one in the app to print its checklist).`) : ""));
+    }
+    const compact = v.designs.length > 2;
+    const designs = h("div", { class: `rcols${full.length > 2 ? " r3" : ""}${compact ? " rcompact" : ""}` });
+    for (const d of full.map((id) => v.designs.find((x) => x.id === id)!)) {
       const checks = v.checks[d.id] ?? [];
       const box = h("div", { class: "rblock", "data-testid": `report-design-${d.id}` }, h("h2", {}, d.name),
         h("p", {}, `GFA ${fmt1.format(d.gfa)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.parking} parking`),
         h("p", { "data-testid": `report-yield-${d.id}` }, `${fmt1.format(d.nsaM2)} m² sellable (assumed)${d.units > 0 ? ` · ${d.units} units (assumed)` : ""}`));
       for (const c of checks) {
         const m = MARK[String(c.pass)];
-        box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}` },
-          h("b", {}, m), ` ${c.label}: actual ${val(c.actual)} vs required ${val(c.required)}`));
+        // D-B25: with more than two designs, one line per check (the dock's short label, numbers only) so the summary
+        // table and up to three checklists stay on one A4 page; the full wording of each rule is in "Rules and sources".
+        const text = !compact ? ` ${c.label}: actual ${val(c.actual)} vs required ${val(c.required)}`
+          : typeof c.actual === "number" ? ` ${shortLabel(c)}: ${val(c.actual)} (required ${val(c.required)})` : ` ${shortLabel(c)}: ${val(c.actual)}`;
+        box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}`, title: c.label }, h("b", {}, m), text));
       }
       designs.append(box);
     }
@@ -93,7 +143,7 @@ export class Report {
 
     const recon = h("div", { class: "rblock", "data-testid": "report-reconciliation" }, h("h2", {}, "Reconciliation"));
     const plotM2 = plotArea(v.plot);
-    for (const d of v.designs.slice(0, 2)) {
+    for (const d of full.map((id) => v.designs.find((x) => x.id === id)!)) {
       const checks = v.checks[d.id] ?? [];
       const far = checks.find((c) => c.id === "far")?.actual;
       const open = checks.find((c) => c.id === "osr")?.actual;

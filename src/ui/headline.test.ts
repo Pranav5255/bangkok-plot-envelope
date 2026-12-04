@@ -67,3 +67,20 @@ describe("plain-English sentence and verdict (D-B20)", () => {
     expect(many.flags).toEqual(["EIA threshold", "Fire access"]);
   });
 });
+
+describe("more designs (D-B25)", () => {
+  const ready = (r: Headline) => { if (r.kind !== "ready") throw new Error(r.kind); return r; };
+  const dg = (id: string, gfa: number, units = 0) => ({ id, gfa, units }) as Design;
+  const ok = [c(true)];
+  it("counts every design and names the regulation designs with what they give up against the slab", () => {
+    const designs = [dg("slab", 12025), dg("tower", 12487), dg("midrise", 8827, 176), dg("no-eia", 3999.6, 79)];
+    const checks = { slab: ok, tower: ok, midrise: ok, "no-eia": ok };
+    expect(ready(formatHeadline({ ...base, designs, checks })).verdict).toBe(
+      "4 of 4 designs pass. A mid-rise below 23 m avoids the high-rise rules (−3,200 m²); a 79-unit design avoids the EIA report (−8,000 m²).");
+  });
+  it("a regulation design that fails is not offered as a way out; two designs read as before", () => {
+    const designs = [dg("slab", 9000), dg("tower", 9000), dg("midrise", 5000)];
+    expect(ready(formatHeadline({ ...base, designs, checks: { slab: ok, tower: ok, midrise: [c(false)] } })).verdict).toBe("2 of 3 designs pass.");
+    expect(ready(formatHeadline({ ...base, checks: { a: ok, b: ok } })).verdict).toBe("Both designs pass.");
+  });
+});

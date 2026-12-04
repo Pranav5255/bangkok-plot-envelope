@@ -1,4 +1,5 @@
-// "Concept designs" dock: a checklist column per design, the comparison table and the reconciliation (B05, D-17, D-B22).
+// "Concept designs" dock: a card per design, the selected design's checklist, the comparison table and the
+// reconciliation (B05, D-17, D-B22, D-B25).
 // Every number comes from the core's Design and Check values; nothing is recomputed here except the plot area
 // shown in the reconciliation, which uses the core's own plotArea.
 import { gloss } from "./gloss";
@@ -45,8 +46,11 @@ export const shortName = (name: string) => {
   const w = name.trim().split(/\s+/).pop() ?? name;
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
+/** D-B25: compare-table heads and the collapsed-dock summary by design id; other ids fall back to shortName. */
+const SHORT_BY_ID: Record<string, string> = { slab: "Slab", midrise: "Mid-rise", "no-eia": "No EIA", podium: "Podium" };
+export const shortOf = (d: Pick<Design, "id" | "name">) => SHORT_BY_ID[d.id] ?? shortName(d.name);
 const ICON: Record<string, string> = { PASS: "✓", FAIL: "✗", FLAG: "!" };
-const shortLabel = (c: Check) => SHORT[c.id] ?? (c.label.length > 22 ? `${c.label.slice(0, 21)}…` : c.label);
+export const shortLabel = (c: Check) => SHORT[c.id] ?? (c.label.length > 22 ? `${c.label.slice(0, 21)}…` : c.label);
 const detailText = (c: Check) => `${c.label}. Required ${val(c.required)} · actual ${val(c.actual)}. Source: ${c.source.instrument}, ${c.source.article}`;
 
 export class DesignsPanel {
@@ -91,27 +95,44 @@ export class DesignsPanel {
         h("strong", {}, "No design fits."), ` ${v.emptyReason}`));
       return;
     }
-    if (!sel) { root.append(h("p", { class: "muted dock-msg" }, "Draw a plot with a road to see two concept designs, their checklists and a comparison.")); return; }
+    if (!sel) { root.append(h("p", { class: "muted dock-msg" }, "Draw a plot with a road to see the concept designs, their checklists and a comparison.")); return; }
 
-    // D-B22: one column per design (checklist always visible), then the comparison table. The design's header button
-    // (design-tab-<id>) picks which design the 3D view shows.
-    const grid = h("div", { class: "dock-grid" });
-    grid.style.setProperty("--ncols", String(v.designs.length));
+    // D-B25: up to five designs. A row of design cards (design-tab-<id>: name, GFA, height, floors, units, passes; the
+    // note in the tooltip) picks the design shown in 3D and the checklist under the row; every design's checklist
+    // (checklist-<id>) is in the DOM, the selected one visible. The comparison table keeps one column per design.
+    const cards = h("div", { class: "dcards", role: "group", "aria-label": "Concept designs: pick one to show in 3D" });
     const sums: string[] = [];
     for (const d of v.designs) {
       const cs = v.checks[d.id] ?? [];
       const passed = cs.filter((c) => c.pass === true).length;
-      sums.push(`${d.name} ${passed}/${cs.length}`);
+      sums.push(`${shortOf(d)} ${passed}/${cs.length}`);
       const on = d.id === sel.id;
+      const nums = `${fmt0.format(d.gfa)} m² · ${fmt1.format(d.heightM)} m · ${d.floors.length} fl${d.units > 0 ? ` · ${fmt0.format(d.units)} units` : ""}`;
       const tab = h("button", {
-        type: "button", class: `tab${on ? " on" : ""}`, "aria-pressed": String(on),
-        "data-testid": `design-tab-${d.id}`, title: on ? "Shown in 3D" : "Show this design in 3D",
-      }, h("span", { class: "tname" }, d.name), h("span", { class: "tsum" }, `${passed}/${cs.length} pass${on ? " · in 3D" : ""}`));
+        type: "button", class: `tab dcard${on ? " on" : ""}`, "aria-pressed": String(on),
+        "data-testid": `design-tab-${d.id}`, title: `${d.name}${on ? " (shown in 3D)" : ""}${d.note ? `. ${d.note}` : ""}`,
+      }, h("span", { class: "tname" }, d.name), h("span", { class: "tnums" }, nums),
+      h("span", { class: "tsum" }, `${passed}/${cs.length} checks pass${on ? " · in 3D" : ""}`));
       tab.addEventListener("click", () => { this.selected = d.id; this.last = null; this.render(v); });
-      grid.append(h("div", { class: `dcol${on ? " on" : ""}` }, tab, this.checklist(d, cs)));
+      cards.append(tab);
     }
     this.summary = sums.join(" · ");
-    grid.append(h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
+    // The note is clamped to two lines; a tap or click (or Enter) opens it whole. The card's tooltip has it too.
+    const note = h("p", { class: "dnote", "data-testid": `design-note-${sel.id}`, tabindex: "0", title: "Show the whole note" },
+      h("strong", {}, `${sel.name}. `), sel.note ?? "",
+      sel.fromEnvelope === "below-high-rise" ? h("span", { class: "muted" }, " The 3D view shows the envelope below 23 m for this design.") : "");
+    const toggle = () => note.classList.toggle("open");
+    note.addEventListener("click", toggle);
+    note.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    const lists = h("div", { class: "dcol on dlists" }, note);
+    for (const d of v.designs) {
+      const list = this.checklist(d, v.checks[d.id] ?? []);
+      if (d.id !== sel.id) list.hidden = true;
+      lists.append(list);
+    }
+    const grid = h("div", { class: "dock-grid" },
+      cards, lists, h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
+    grid.style.setProperty("--ncols", String(v.designs.length));
     root.append(grid);
   }
 
@@ -179,9 +200,11 @@ export class DesignsPanel {
       ["passes", "Checks passed", (_d, c) => `${c.filter((x) => x.pass === true).length}/${c.length}`],
     ];
     // D-B23: short column heads ("Slab", "Tower"); the full name is the title and the screen-reader text.
-    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col", title: d.name, "aria-label": d.name }, shortName(d.name))));
+    // D-B25: the selected design's column is marked; with five designs the table scrolls sideways in its column.
+    const sel = this.current(v)?.id;
+    const head = h("tr", {}, h("th", { scope: "col" }, "Metric"), ...v.designs.map((d) => h("th", { scope: "col", title: d.name, "aria-label": d.name, class: d.id === sel ? "on" : "" }, shortOf(d))));
     const body = rows.map(([m, label, f]) => h("tr", {}, h("th", { scope: "row" }, label),
-      ...v.designs.map((d) => h("td", { "data-testid": `compare-${m}-${d.id}` }, f(d, v.checks[d.id] ?? [])))));
+      ...v.designs.map((d) => h("td", { "data-testid": `compare-${m}-${d.id}`, class: d.id === sel ? "on" : "" }, f(d, v.checks[d.id] ?? [])))));
     return h("div", { class: "compare-wrap" },
       h("table", { class: "compare", "data-testid": "design-compare" }, h("thead", {}, head), h("tbody", {}, ...body)));
   }
