@@ -4,6 +4,8 @@
 // shown in the reconciliation, which uses the core's own plotArea.
 import { gloss } from "./gloss";
 import { plotArea, type Check, type Design } from "../core";
+import { fmtArea, underLine } from "./fmtarea";
+import { PHONE } from "./sheet";
 
 export interface DesignsView {
   designs: Design[];
@@ -25,9 +27,23 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
   return el;
 }
 
+// D-B27: a number just under an area line is floored (fmtarea.ts), so 3,999.996 never reads "4,000".
 const val = (v: unknown): string =>
-  typeof v === "number" ? (Number.isFinite(v) ? fmt2.format(v).replace(/\.00$/, "") : v > 0 ? "no limit" : "—")
+  typeof v === "number" ? (Number.isFinite(v) ? fmt2.format(underLine(v, 2)).replace(/\.00$/, "") : v > 0 ? "no limit" : "—")
     : v == null ? "—" : String(v);
+/**
+ * D-B27: the EIA check's actual is core text ("79 units, 4,000 m²") rounded to whole m². Just under the 4,000 m² line
+ * that reads as on it, so the area part is re-stated from the design's own GFA, floored (fmtArea). Other checks as is.
+ */
+export function actualText(c: Check, d: Pick<Design, "gfa"> | null): string {
+  if (c.id === "eia" && d && typeof c.actual === "string" && typeof d.gfa === "number") {
+    return c.actual.replace(/[\d,]+(?:\.\d+)? m²$/, `${fmtArea(d.gfa)} m²`);
+  }
+  return val(c.actual);
+}
+/** D-B27: FAIL first, then FLAG, then PASS; the core's order within each. */
+const RANK: Record<string, number> = { false: 0, flag: 1, true: 2 };
+export const byConcern = (checks: Check[]): Check[] => [...checks].sort((a, b) => RANK[String(a.pass)] - RANK[String(b.pass)]);
 
 const BADGE: Record<string, string> = { true: "PASS", false: "FAIL", flag: "FLAG" };
 const badgeOf = (p: boolean | "flag") => BADGE[String(p)];
@@ -51,7 +67,19 @@ const SHORT_BY_ID: Record<string, string> = { slab: "Slab", midrise: "Mid-rise",
 export const shortOf = (d: Pick<Design, "id" | "name">) => SHORT_BY_ID[d.id] ?? shortName(d.name);
 const ICON: Record<string, string> = { PASS: "✓", FAIL: "✗", FLAG: "!" };
 export const shortLabel = (c: Check) => SHORT[c.id] ?? (c.label.length > 22 ? `${c.label.slice(0, 21)}…` : c.label);
-const detailText = (c: Check) => `${c.label}. Required ${val(c.required)} · actual ${val(c.actual)}. Source: ${c.source.instrument}, ${c.source.article}`;
+/** D-B27: what "BCA open space" means, in the check's detail and tooltip. */
+const NOTE: Record<string, string> = { "open-space-bc": " (BCA open space: the open space the Building Control Act requires, MR55 ข้อ 33; separate from the zone's OSR)" };
+const detailText = (c: Check, d: Pick<Design, "gfa"> | null = null) =>
+  `${c.label}${NOTE[c.id] ?? ""}. Required ${val(c.required)} · actual ${actualText(c, d)}. Source: ${c.source.instrument}, ${c.source.article}`;
+
+/** D-B27: scrolls the sheet (phones) just enough that `el` is fully on screen, without moving anything else. */
+function revealInSheet(el: HTMLElement) {
+  const sc = el.closest<HTMLElement>(".sheet-scroll");
+  if (!sc) return;
+  const r = el.getBoundingClientRect(), b = sc.getBoundingClientRect();
+  const bottom = Math.min(b.bottom, window.innerHeight) - 8;
+  if (r.bottom > bottom) sc.scrollTop += Math.min(r.bottom - bottom, Math.max(0, r.top - b.top - 48));
+}
 
 export class DesignsPanel {
   readonly el: HTMLElement;
@@ -63,7 +91,7 @@ export class DesignsPanel {
   /** One-line pass summary for the collapsed dock header. */
   summary = "";
 
-  constructor(onSelect: (d: Design | null) => void) {
+  constructor(onSelect: (d: Design | null) => void, private onPick: () => void = () => {}) {
     this.onSelect = onSelect;
     this.el = h("div", { class: "designs" });
   }
@@ -107,13 +135,13 @@ export class DesignsPanel {
       const passed = cs.filter((c) => c.pass === true).length;
       sums.push(`${shortOf(d)} ${passed}/${cs.length}`);
       const on = d.id === sel.id;
-      const nums = `${fmt0.format(d.gfa)} m² · ${fmt1.format(d.heightM)} m · ${d.floors.length} fl`;
+      const nums = `${fmtArea(d.gfa)} m² · ${fmt1.format(d.heightM)} m · ${d.floors.length} fl`;
       const tab = h("button", {
         type: "button", class: `tab dcard${on ? " on" : ""}`, "aria-pressed": String(on),
         "data-testid": `design-tab-${d.id}`, title: `${d.name}${on ? " (shown in 3D)" : ""}${d.note ? `. ${d.note}` : ""}`,
       }, h("span", { class: "tname" }, d.name), h("span", { class: "tnums" }, nums),
       h("span", { class: "tsum" }, `${d.units > 0 ? `${fmt0.format(d.units)} units · ` : ""}${passed}/${cs.length} pass`));
-      tab.addEventListener("click", () => { this.selected = d.id; this.last = null; this.render(v); });
+      tab.addEventListener("click", () => { this.selected = d.id; this.last = null; this.render(v); this.onPick(); });
       cards.append(tab);
     }
     this.summary = sums.join(" · ");
@@ -130,8 +158,21 @@ export class DesignsPanel {
       if (d.id !== sel.id) list.hidden = true;
       lists.append(list);
     }
+    // D-B27: when the cards do not all fit, a fade and an arrow at the clipped side say the row scrolls sideways.
+    const prev = h("button", { type: "button", class: "dcards-arrow prev", "aria-label": "Scroll the designs left", tabindex: "-1" }, "‹");
+    const next = h("button", { type: "button", class: "dcards-arrow next", "aria-label": "Scroll the designs right", tabindex: "-1" }, "›");
+    const cardsWrap = h("div", { class: "dcards-wrap" }, cards, prev, next);
+    const hint = () => {
+      const more = cards.scrollWidth - cards.clientWidth;
+      cardsWrap.classList.toggle("more-right", more > 2 && cards.scrollLeft < more - 2);
+      cardsWrap.classList.toggle("more-left", more > 2 && cards.scrollLeft > 2);
+    };
+    cards.addEventListener("scroll", hint, { passive: true });
+    new ResizeObserver(hint).observe(cards);
+    prev.addEventListener("click", () => cards.scrollBy({ left: -cards.clientWidth * 0.8, behavior: "smooth" }));
+    next.addEventListener("click", () => cards.scrollBy({ left: cards.clientWidth * 0.8, behavior: "smooth" }));
     const grid = h("div", { class: "dock-grid" },
-      cards, lists, h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
+      cardsWrap, lists, h("div", { class: "dcol compare-col", id: "sec-compare" }, this.compare(v), this.reconciliation(sel, v)));
     grid.style.setProperty("--ncols", String(v.designs.length));
     root.append(grid);
     // D-B25: on a narrow dock the card row scrolls sideways; keep the selected card in view.
@@ -140,6 +181,7 @@ export class DesignsPanel {
       if (!t || cards.scrollWidth <= cards.clientWidth) return;
       const x = t.offsetLeft - cards.offsetLeft;
       if (x < cards.scrollLeft || x + t.offsetWidth > cards.scrollLeft + cards.clientWidth) cards.scrollLeft = x - 8;
+      hint();
     });
   }
 
@@ -147,23 +189,35 @@ export class DesignsPanel {
     const wrap = h("div", { class: "checkwrap" });
     const box = h("ul", { class: "checklist", "data-testid": `checklist-${d.id}` });
     const detail = h("p", { class: "check-detail", "aria-live": "polite" });
+    // D-B27: on phones the detail goes in the list, right under the row of the tapped check (it was at the end of the
+    // list, below the screen's bottom edge); on desktop it stays pinned under the list.
+    const detailRow = h("li", { class: "check-detail-row" });
+    const rows = new Map<string, HTMLElement>();
+    const place = (c: Check | null) => {
+      const li = c && PHONE.matches ? rows.get(c.id) : null;
+      if (li) { detailRow.append(detail); li.after(detailRow); }
+      else { detailRow.remove(); wrap.append(detail); }
+    };
     const show = (c: Check | null) => {
       this.shown[d.id] = c?.id ?? null;
-      detail.textContent = c ? detailText(c) : "Tap, hover or tab to a check for its values.";
+      detail.textContent = c ? detailText(c, d) : "Tap, hover or tab to a check for its values.";
       detail.classList.toggle("on", !!c);
+      place(c);
       box.querySelectorAll<HTMLElement>(".check").forEach((el) => el.setAttribute("aria-pressed", String(el.dataset.cid === c?.id)));
     };
     let pressed: string | null = null;
-    for (const c of checks) {
+    for (const c of byConcern(checks)) {
       const b = badgeOf(c.pass);
       const item = h("button", {
         type: "button", class: `check ${b.toLowerCase()}`, "data-testid": `check-${d.id}-${c.id}`, "data-cid": c.id,
-        title: detailText(c), "aria-pressed": "false",
+        title: detailText(c, d), "aria-pressed": "false",
       },
         h("span", { class: `ci ${b.toLowerCase()}`, "aria-hidden": "true" }, ICON[b]),
         h("span", { class: "sr-only" }, `${b}: `),
-        h("span", { class: "clabel" }, shortLabel(c)),
-        h("span", { class: "sr-only" }, ` (required ${val(c.required)}, actual ${val(c.actual)})`));
+        // D-B27: "BCA open space" carries its gloss (not focusable: it sits inside the check's button).
+        h("span", { class: "clabel" }, ...(/\bBCA\b/.test(shortLabel(c))
+          ? gloss(shortLabel(c)).map((n) => { if (n instanceof HTMLElement) n.tabIndex = -1; return n; }) : [shortLabel(c)])),
+        h("span", { class: "sr-only" }, ` (required ${val(c.required)}, actual ${actualText(c, d)})`));
       // D-B22: a mouse click or touch tap focuses the button before the click fires. If focus showed the detail and
       // the click then toggled, one gesture would show and hide it. So focus that comes from a pointer press is left
       // to the click, which toggles against the state before the gesture; keyboard focus (Tab) shows it directly.
@@ -173,11 +227,14 @@ export class DesignsPanel {
       item.addEventListener("click", () => {
         pressed = null;
         show(this.shown[d.id] === c.id ? null : c);
+        if (PHONE.matches && detail.classList.contains("on")) revealInSheet(detail);
       });
-      box.append(h("li", {}, item));
+      const li = h("li", {}, item);
+      rows.set(c.id, li);
+      box.append(li);
     }
     if (!checks.length) box.append(h("li", { class: "muted" }, "No checks returned for this design."));
-    wrap.append(box, detail);
+    wrap.append(box);
     show(checks.find((c) => c.id === this.shown[d.id]) ?? null);
     return wrap;
   }
@@ -190,14 +247,14 @@ export class DesignsPanel {
     const sum = d.floors.reduce((s, f) => s + f.area, 0);
     return h("div", { class: "recon", "data-testid": "reconciliation" },
       h("h3", {}, `How ${d.name}'s numbers add up`),
-      h("p", {}, `GFA = sum of floor areas (${d.floors.length} floors) = ${fmt1.format(sum)} m² (design GFA ${fmt1.format(d.gfa)} m²)`),
-      h("p", {}, `FAR = GFA ÷ plot area = ${fmt1.format(d.gfa)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}`),
+      h("p", {}, `GFA = sum of floor areas (${d.floors.length} floors) = ${fmtArea(sum, 1)} m² (design GFA ${fmtArea(d.gfa, 1)} m²)`),
+      h("p", {}, `FAR = GFA ÷ plot area = ${fmtArea(d.gfa, 1)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}`),
       h("p", {}, `Open space = plot area − footprint = ${fmt1.format(plotM2)} − ${fmt1.format(d.footprintArea)} = ${typeof open === "number" ? fmt1.format(open) : fmt1.format(plotM2 - d.footprintArea)} m²`));
   }
 
   private compare(v: DesignsView): HTMLElement {
     const rows: [string, string, (d: Design, c: Check[]) => string][] = [
-      ["gfa", "GFA (m²)", (d) => fmt0.format(d.gfa)],
+      ["gfa", "GFA (m²)", (d) => fmtArea(d.gfa)],
       ["far", "FAR", (_d, c) => { const a = c.find((x) => x.id === "far")?.actual; return typeof a === "number" ? fmt2.format(a) : "—"; }],
       ["height", "Height (m)", (d) => fmt1.format(d.heightM)],
       ["floors", "Floors", (d) => fmt0.format(d.floors.length)],

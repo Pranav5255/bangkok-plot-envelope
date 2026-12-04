@@ -106,7 +106,7 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .report h2 { font-size: 9pt; margin: 0 0 2pt; color: #000; }
   .report p { margin: 0 0 1.5pt; }
   .report .rblock { break-inside: avoid; border: 0.5pt solid #999; border-radius: 3pt; padding: 3pt 5pt; margin-bottom: 3pt; overflow-wrap: anywhere; }
-  .report .rcols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6pt; align-items: start; }
+  .report .rcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 6pt; align-items: start; }
   .report [data-testid="report-rules"] { column-count: 2; column-gap: 8pt; }
   .report [data-testid="report-rules"] h2 { column-span: all; }
   .report .rrule, .report .rcheck { break-inside: avoid; font-size: 7.5pt; }
@@ -114,12 +114,13 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .report .rcheck.pass b { color: #116329; }
   .report .rcheck.flag b { color: #7d4e00; }
   .report .roff { font-weight: 700; }
-  /* D-B25: all designs in one compact table; three checklist columns when the selected design is a third one. */
-  .report .rcols.r3 { grid-template-columns: 1fr 1fr 1fr; }
+  /* D-B25: all designs in one compact table. D-B27: at most two checklist columns, nothing wider than the page. */
+  .report { max-width: 100%; overflow-wrap: anywhere; }
   .report .rtable { width: 100%; border-collapse: collapse; font-size: 7.5pt; }
   .report .rtable th, .report .rtable td { border-top: 0.5pt solid #bbb; padding: 0.5pt 3pt; text-align: right; white-space: nowrap; }
   .report .rtable th:first-child, .report .rtable td:first-child, .report .rtable td.rnote, .report .rtable th:last-child { text-align: left; }
-  .report .rtable td.rnote { white-space: nowrap; }
+  .report .rtable { table-layout: auto; }
+  .report .rtable td.rnote { white-space: normal; }
   .report .rleft { font-size: 7.5pt; color: #333; margin-top: 1.5pt; }
   .report .rcompact .rcheck { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .report .rfoot { font-size: 7.5pt; color: #444; }
@@ -141,6 +142,10 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* D-B20: plain-English result card, example names, jargon tooltips, folded detail */
 .hl-sentence { font-size: 15px; font-weight: 600; line-height: 1.4; margin: 0 0 6px; }
 .hl-verdict { margin: 0 0 8px; font-weight: 600; color: #1a5f2a; }
+/* D-B27: a rule switched off makes the card amber, the warning first; the draft plan is named above the verdict. */
+.hl-whatif { margin: 0 0 4px; padding: 3px 6px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 700; font-size: 13px; line-height: 1.3; }
+.hl-verdict.whatif { color: var(--warn-ink); }
+.hl-draft { display: inline-block; margin: 0 0 4px; padding: 1px 6px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-ink); font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .fold > summary { cursor: pointer; font-weight: 600; color: var(--accent); padding: 4px 0; }
@@ -233,6 +238,16 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
 /* D-B25: a row of design cards across the dock, then the selected design's checklist (left) and the comparison table
    with the reconciliation (right). Up to five designs: the cards and the table scroll sideways, never clip. */
 .dock-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(220px, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+/* D-B27: the card row scrolls sideways; a fade and an arrow show on the side that has more cards. */
+.dcards-wrap { grid-column: 1 / -1; position: relative; min-width: 0; }
+.dcards-arrow { display: none; position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--ink); font-size: 16px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.dcards-arrow.prev { left: 2px; }
+.dcards-arrow.next { right: 2px; }
+.dcards-wrap::before, .dcards-wrap::after { content: ""; position: absolute; top: 0; bottom: 1px; width: 44px; pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 1; }
+.dcards-wrap::before { left: 0; background: linear-gradient(to right, #fff 20%, rgba(255,255,255,0)); }
+.dcards-wrap::after { right: 0; background: linear-gradient(to left, #fff 20%, rgba(255,255,255,0)); }
+.dcards-wrap.more-right::after, .dcards-wrap.more-left::before { opacity: 1; }
+.dcards-wrap.more-right .dcards-arrow.next, .dcards-wrap.more-left .dcards-arrow.prev { display: grid; place-items: center; }
 .dcards { grid-column: 1 / -1; display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px 5px; border-bottom: 1px solid var(--line); scrollbar-width: thin; }
 .tab.dcard { flex: 1 1 0; min-width: 146px; width: auto; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 3px 8px 4px; line-height: 1.25; }
 .dcard .tname { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -443,6 +458,10 @@ abbr.gl { text-decoration: underline dotted; text-underline-offset: 2px; cursor:
   .dcards { grid-column: auto; }
   .dcol { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .dcol .check-detail { position: static; margin-bottom: 0; box-shadow: none; }
+  /* D-B27: the tapped check's detail sits under its row; the check after it fills the row's other cell. */
+  .checklist { grid-auto-flow: row dense; }
+  .check-detail-row { grid-column: 1 / -1; }
+  .check-detail-row .check-detail { margin: 2px 0 4px; }
 
   /* Map overlays sit above the sheet. */
   .map-wrap .maplibregl-ctrl-bottom-right, .map-wrap .maplibregl-ctrl-bottom-left { bottom: var(--sheet-h); transition: bottom 0.22s ease; }

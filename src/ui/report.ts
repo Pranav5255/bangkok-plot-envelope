@@ -3,7 +3,8 @@
 import { plotArea, zoneRules, type Check, type Design, type Envelope, type Plan, type Rule } from "../core";
 import { areaText } from "./panel";
 import { valueText } from "./rules";
-import { shortLabel } from "./designs";
+import { actualText, shortLabel } from "./designs";
+import { fmtArea } from "./fmtarea";
 
 export interface ReportView {
   plot: [number, number][] | null; // local metres (ctx.plot)
@@ -21,15 +22,19 @@ export interface ReportView {
   designs: Design[];
   checks: Record<string, Check[]>;
   assumptions: { efficiencyPct: number; avgUnitM2: number };
-  /** D-B25: the design shown in 3D; its full checklist is printed too when it is not one of the first two. */
+  /** D-B25: the design shown in 3D; its full checklist is printed next to the first design's. */
   selectedId?: string | null;
 }
 
-/** D-B25: full checklists for the first two designs and the selected one (at most three), in this order. */
+/**
+ * D-B27: at most two full checklists, side by side: the first design and the selected one when it is another, else the
+ * first two (three columns ran off the A4 page). Every design is still in the compact summary table.
+ */
 export function fullChecklistIds(designs: { id: string }[], selectedId: string | null | undefined): string[] {
-  const ids = designs.slice(0, 2).map((d) => d.id);
-  if (selectedId && !ids.includes(selectedId) && designs.some((d) => d.id === selectedId)) ids.push(selectedId);
-  return ids;
+  const first = designs[0]?.id;
+  if (!first) return [];
+  if (selectedId && selectedId !== first && designs.some((d) => d.id === selectedId)) return [first, selectedId];
+  return designs.slice(0, 2).map((d) => d.id);
 }
 
 const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -91,7 +96,7 @@ export class Report {
     root.append(top);
     if (v.envelope) {
       root.append(h("div", { class: "rblock", "data-testid": "report-envelope" }, h("h2", {}, "Allowed envelope"),
-        h("p", {}, `Max GFA ${fmt1.format(v.envelope.maxGfaM2)} m² · max height ${fmt1.format(v.envelope.maxHeightM)} m · ${v.envelope.floors.length} floors`),
+        h("p", {}, `Max GFA ${fmtArea(v.envelope.maxGfaM2, 1)} m² · max height ${fmt1.format(v.envelope.maxHeightM)} m · ${v.envelope.floors.length} floors`),
         v.disabledRules.length ? h("p", { class: "roff" }, "Not legal: some rules are switched off.") : ""));
     } else root.append(h("div", { class: "rblock", "data-testid": "report-envelope" }, h("h2", {}, "Allowed envelope"), h("p", {}, "not available")));
 
@@ -113,7 +118,7 @@ export class Report {
       const eiaOf = (d: Design) => MARK[String((v.checks[d.id] ?? []).find((c) => c.id === "eia")?.pass)] ?? "—";
       const head = h("tr", {}, ...["Design", "GFA m²", "Height m", "Floors", "Units", "EIA", "Checks pass", "Trade-off"].map((t) => h("th", {}, t)));
       const rows = v.designs.map((d) => h("tr", { "data-testid": `report-summary-${d.id}` },
-        h("td", {}, d.name), h("td", {}, fmt0.format(d.gfa)), h("td", {}, fmt1.format(d.heightM)), h("td", {}, String(d.floors.length)),
+        h("td", {}, d.name), h("td", {}, fmtArea(d.gfa)), h("td", {}, fmt1.format(d.heightM)), h("td", {}, String(d.floors.length)),
         h("td", {}, d.units > 0 ? fmt0.format(d.units) : "—"), h("td", {}, eiaOf(d)), h("td", {}, passOf(d)),
         h("td", { class: "rnote" }, tradeOff(d, v.designs.find((x) => x.id === "slab")))));
       const left = v.designs.filter((d) => !full.includes(d.id)).map((d) => d.name);
@@ -123,19 +128,19 @@ export class Report {
           + `Left out to keep one page: the checklists of ${left.join(", ")} (their pass counts are above; pick one in the app to print its checklist).`) : ""));
     }
     const compact = v.designs.length > 2;
-    const designs = h("div", { class: `rcols${full.length > 2 ? " r3" : ""}${compact ? " rcompact" : ""}` });
+    const designs = h("div", { class: `rcols${compact ? " rcompact" : ""}` });
     for (const d of full.map((id) => v.designs.find((x) => x.id === id)!)) {
       const checks = v.checks[d.id] ?? [];
       const box = h("div", { class: "rblock", "data-testid": `report-design-${d.id}` }, h("h2", {}, d.name),
-        h("p", {}, `GFA ${fmt1.format(d.gfa)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.parking} parking`),
+        h("p", {}, `GFA ${fmtArea(d.gfa, 1)} m² · height ${fmt1.format(d.heightM)} m · ${d.floors.length} floors · ${d.parking} parking`),
         h("p", { "data-testid": `report-yield-${d.id}` }, `${fmt1.format(d.nsaM2)} m² sellable (assumed)${d.units > 0 ? ` · ${d.units} units (assumed)` : ""}`));
       for (const c of checks) {
         const m = MARK[String(c.pass)];
         // D-B25: with more than two designs, one line per check (the dock's short label, numbers only) so the summary
         // table and up to three checklists stay on one A4 page; the full wording of each rule is in "Rules and sources".
-        const text = !compact ? ` ${c.label}: actual ${val(c.actual)} vs required ${val(c.required)}`
+        const text = !compact ? ` ${c.label}: actual ${actualText(c, d)} vs required ${val(c.required)}`
           : typeof c.actual === "number" ? ` ${shortLabel(c)}: ${val(c.actual)} (required ${val(c.required)})`
-            : ` ${shortLabel(c)}: ${/does not apply/.test(c.label) ? "does not apply, " : ""}${val(c.actual)}`;
+            : ` ${shortLabel(c)}: ${/does not apply/.test(c.label) ? "does not apply, " : ""}${actualText(c, d)}`;
         box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}`, title: c.label }, h("b", {}, m), text));
       }
       designs.append(box);
@@ -150,8 +155,8 @@ export class Report {
       const open = checks.find((c) => c.id === "osr")?.actual;
       const sum = d.floors.reduce((s, f) => s + f.area, 0);
       recon.append(h("p", {}, h("b", {}, `${d.name}: `),
-        `GFA = sum of floor areas (${d.floors.length} floors) = ${fmt1.format(sum)} m² (design GFA ${fmt1.format(d.gfa)} m²); ` +
-        `FAR = ${fmt1.format(d.gfa)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}; ` +
+        `GFA = sum of floor areas (${d.floors.length} floors) = ${fmtArea(sum, 1)} m² (design GFA ${fmtArea(d.gfa, 1)} m²); ` +
+        `FAR = ${fmtArea(d.gfa, 1)} ÷ ${fmt1.format(plotM2)} = ${typeof far === "number" ? fmt2.format(far) : "—"}; ` +
         `open space = ${fmt1.format(plotM2)} − ${fmt1.format(d.footprintArea)} = ${typeof open === "number" ? fmt1.format(open) : fmt1.format(plotM2 - d.footprintArea)} m²`));
     }
     root.append(h("p", { class: "rblock", "data-testid": "report-assumptions" }, `Yield assumptions (not facts): efficiency ${fmt1.format(v.assumptions.efficiencyPct)}% of GFA sellable, average unit ${fmt1.format(v.assumptions.avgUnitM2)} m². Sellable area = GFA × efficiency; units = sellable area ÷ unit size.`));
