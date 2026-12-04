@@ -134,7 +134,8 @@ export class Report {
         // D-B25: with more than two designs, one line per check (the dock's short label, numbers only) so the summary
         // table and up to three checklists stay on one A4 page; the full wording of each rule is in "Rules and sources".
         const text = !compact ? ` ${c.label}: actual ${val(c.actual)} vs required ${val(c.required)}`
-          : typeof c.actual === "number" ? ` ${shortLabel(c)}: ${val(c.actual)} (required ${val(c.required)})` : ` ${shortLabel(c)}: ${val(c.actual)}`;
+          : typeof c.actual === "number" ? ` ${shortLabel(c)}: ${val(c.actual)} (required ${val(c.required)})`
+            : ` ${shortLabel(c)}: ${/does not apply/.test(c.label) ? "does not apply, " : ""}${val(c.actual)}`;
         box.append(h("p", { class: `rcheck ${m.toLowerCase()}`, "data-testid": `report-check-${d.id}-${c.id}`, title: c.label }, h("b", {}, m), text));
       }
       designs.append(box);
